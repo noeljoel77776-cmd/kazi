@@ -92,9 +92,12 @@ moves to the next automatically. When nobody nearby accepts, the job opens for b
 rather than failing. Offers expire on read, so the system needs no scheduler to be
 correct.
 
-**Bid negotiation** — counter-offers in both directions, capped at six rounds, with the
-whole exchange kept as a thread. Accepting settles on whatever number is currently on
-the table.
+**Bid negotiation** — counter-offers in both directions on both clients, capped at six
+rounds, with turn-taking enforced server-side and the whole exchange kept as a thread.
+Accepting settles on whatever number is currently on the table. A worker with a price
+still in play sees it in an inbox on their home screen, flagged when the move is theirs:
+a countered bid is not on their own job list, and on the open board it looks like any
+other job nobody has answered.
 
 **Bid requests reach workers** — a job posted for bids is not left on a board waiting to
 be found. It is pushed to the nearest ten workers who actually offer that service,
@@ -134,7 +137,6 @@ irreversible decision — a person decides every verification, suspension and re
 - Push, SMS and email delivery — notifications are written to the database and the
   in-app channel is live; the other channels queue rows for a delivery worker
 - Photo and document upload to secure storage (the API takes storage references)
-- Bid negotiation UI in the Flutter app — the backend and web app have it
 - Automated tests for the web app (the API and the Flutter app are covered)
 
 ---
@@ -154,7 +156,8 @@ api/
                  notifications, fraud scoring, audit
   alembic/       migrations
   scripts/       seed.py, reset_demo.py, e2e.sh, dispatch_e2e.sh,
-                 negotiation_e2e.sh, bid_search_e2e.sh
+                 negotiation_e2e.sh,
+                 bid_search_e2e.sh, negotiation_pending.sh
   tests/         pytest suite
 web/
   src/app/       routes: /, /signin, /jobs, /jobs/new, /jobs/[id],
@@ -172,11 +175,12 @@ mobile/
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 44 unit tests
+.venv/bin/python -m pytest        # 58 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price
 ./scripts/bid_search_e2e.sh       # a bid job reaching nearby workers, idempotently
+./scripts/negotiation_pending.sh  # fixture: a job left awaiting the worker's reply
 ```
 
 Each script resets the demo marketplace first (`scripts/reset_demo.py`), so they are

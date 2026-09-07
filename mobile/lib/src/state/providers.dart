@@ -261,6 +261,25 @@ final myOffersProvider = StreamProvider<List<Offer>>((ref) async* {
   }
 });
 
+/// The worker's own live bids, polled so a counter-offer surfaces without them
+/// hunting for the job again on the open board.
+final myBidsProvider = StreamProvider<List<MyBid>>((ref) async* {
+  final api = ref.watch(apiProvider);
+  ref.watch(accountKeyProvider);
+  if (!(ref.watch(sessionProvider).user?.isWorker ?? false)) {
+    yield const [];
+    return;
+  }
+  while (true) {
+    try {
+      yield await api.myBids();
+    } on ApiException {
+      yield const [];
+    }
+    await Future<void>.delayed(const Duration(seconds: 10));
+  }
+});
+
 /// Live search state for a bidding job, polled while the customer watches.
 ///
 /// Each poll also widens the invitation server-side, so workers who have just

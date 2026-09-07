@@ -45,11 +45,24 @@ CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API/jobs/$JOB/bids/$BID
   -H "authorization: Bearer $CUST" -H 'content-type: application/json' -d '{"amount":16000}')
 echo "  second counter in a row = $CODE (expected 409)"
 
-step "5. Worker meets in the middle"
+step "5. The worker can read the counter they are expected to answer"
+# A bidding job has no assigned worker, so the participant check used to refuse
+# the bidder the job and the bid while still accepting their counter.
+curl -sS -o /dev/null -w '  GET /jobs/{id}       %{http_code} (expected 200)\n' \
+  "$API/jobs/$JOB" -H "authorization: Bearer $W1"
+curl -sS "$API/jobs/$JOB/bids" -H "authorization: Bearer $W1" | python3 -c "
+import sys,json
+rows=json.load(sys.stdin)
+print(f'  the bidder sees {len(rows)} bid(s) — their own only')
+for b in rows:
+    print(f\"  on the table: TSh {b['current_amount']:,}  awaiting={b['awaiting']}  rounds={b['rounds']}\")
+"
+
+step "6. Worker meets in the middle"
 curl -sS -X POST "$API/jobs/$JOB/bids/$BID_ID/counter" -H "authorization: Bearer $W1" \
   -H 'content-type: application/json' -d '{"amount":20000,"note":"20,000 including green waste removal."}' | show
 
-step "6. Customer accepts — the settled price is the negotiated one"
+step "7. Customer accepts — the settled price is the negotiated one"
 curl -sS -X POST "$API/jobs/$JOB/bids/$BID_ID/accept" -H "authorization: Bearer $CUST" \
   | python3 -c "import sys,json;d=json.load(sys.stdin);print(f\"  status={d['status']}  worker={d['worker']['name']}  agreed=TSh {d['agreed_price']:,}\")"
 

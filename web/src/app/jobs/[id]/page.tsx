@@ -90,6 +90,14 @@ export default function JobPage() {
   if (!job) return <div className="kz-shimmer h-72 rounded-3xl" />;
 
   const isCustomer = job.customer_id === user?.id;
+  const myBid =
+    !isCustomer && user
+      ? bids.find(
+          (b) =>
+            b.worker_user_id === user.id &&
+            ["submitted", "countered", "revised"].includes(b.status),
+        )
+      : undefined;
   const isWorker = job.worker?.user_id === user?.id;
 
   async function act(fn: () => Promise<unknown>) {
@@ -166,11 +174,22 @@ export default function JobPage() {
       )}
 
       {job.status === "bidding" && !isCustomer && (
-        <WorkerBidView
-          job={job}
-          busy={busy}
-          onBid={(body) => act(() => api.submitBid(job.id, body))}
-        />
+        myBid ? (
+          <WorkerBidStatus
+            bid={myBid}
+            busy={busy}
+            onRevise={(amount, note) =>
+              act(() => api.counterBid(job.id, myBid.id, amount, note || undefined))
+            }
+            onWithdraw={() => act(() => api.withdrawBid(job.id, myBid.id))}
+          />
+        ) : (
+          <WorkerBidView
+            job={job}
+            busy={busy}
+            onBid={(body) => act(() => api.submitBid(job.id, body))}
+          />
+        )
       )}
 
       {TRACKED.includes(job.status) && job.worker && (
@@ -652,6 +671,178 @@ function BidCard({
         )}
       </div>
     </article>
+  );
+}
+
+/**
+ * The worker's half of a negotiation.
+ *
+ * They see the number currently on the table and, when it is their turn, a way
+ * to come back with a different one. Before this the API accepted a worker's
+ * counter-offer on a bid it refused to show them, so this view could not exist.
+ */
+function WorkerBidStatus({
+  bid,
+  busy,
+  onRevise,
+  onWithdraw,
+}: {
+  bid: Bid;
+  busy: boolean;
+  onRevise: (amount: number, note: string) => void;
+  onWithdraw: () => void;
+}) {
+  const t = useT();
+  const [revising, setRevising] = useState(false);
+  const [amount, setAmount] = useState(bid.current_amount);
+  const [note, setNote] = useState("");
+
+  const yourMove = bid.awaiting === "worker";
+  const input =
+    "min-h-[52px] w-full rounded-2xl border border-line bg-surface2 px-4 font-sans text-[15px] font-semibold text-ink outline-none focus:border-brand focus:bg-surface";
+
+  return (
+    <Panel
+      title={
+        yourMove
+          ? t(["The customer countered", "Mteja ametoa bei yake"] as const)
+          : t(["Your bid is in", "Bei yako imewekwa"] as const)
+      }
+    >
+      <p className="font-sans text-[13.5px] font-medium leading-[1.55] text-ink2">
+        {yourMove
+          ? t([
+              "Come back with another price, or walk away. Accepting is the customer's to do.",
+              "Toa bei nyingine, au jitoe. Kukubali ni kazi ya mteja.",
+            ] as const)
+          : t([
+              "You will be told as soon as the customer answers.",
+              "Utaambiwa mara mteja atakapojibu.",
+            ] as const)}
+      </p>
+
+      <div className="mt-4 flex items-end justify-between gap-4">
+        <div>
+          <p className="font-sans text-[11.5px] font-bold uppercase tracking-[0.07em] text-ink3">
+            {t(["On the table", "Bei iliyopo"] as const)}
+          </p>
+          <p className="mt-1 font-display text-[30px] font-bold leading-none text-brand">
+            {tsh(bid.current_amount)}
+          </p>
+        </div>
+        {bid.current_amount !== bid.amount && (
+          <div className="text-right">
+            <p className="font-sans text-[11.5px] font-bold uppercase tracking-[0.07em] text-ink3">
+              {t(["You asked", "Uliomba"] as const)}
+            </p>
+            <p className="mt-1 font-sans text-[16px] font-bold text-ink2">
+              {tsh(bid.amount)}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {bid.messages.length > 1 && (
+        <ol className="mt-5 flex flex-col gap-2">
+          {bid.messages.map((m, i) => {
+            const mine = m.author_role === "worker";
+            return (
+              <li
+                key={i}
+                className={`max-w-[85%] rounded-2xl px-4 py-3 ${
+                  mine ? "self-end bg-brand-soft" : "self-start bg-surface2"
+                }`}
+              >
+                <p
+                  className={`font-sans text-[13px] font-extrabold ${
+                    mine ? "text-brand" : "text-ink"
+                  }`}
+                >
+                  {tsh(m.amount)}
+                </p>
+                {m.note && (
+                  <p className="mt-1 font-sans text-[13px] font-medium leading-[1.55] text-ink2">
+                    {m.note}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {revising ? (
+        <div className="mt-5 rounded-2xl border border-line bg-surface2 p-4">
+          <label className="block">
+            <span className="mb-2 block font-sans text-[13px] font-bold">
+              {t(["Your price (TSh)", "Bei yako (TSh)"] as const)}
+            </span>
+            <input
+              type="number"
+              value={amount}
+              onChange={(e) => setAmount(Number(e.target.value))}
+              className={input}
+            />
+          </label>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t([
+              "Why? e.g. it needs two of us",
+              "Kwa nini? mfano tunahitaji wawili",
+            ] as const)}
+            className={`mt-3 ${input}`}
+          />
+          <p className="mt-3 font-sans text-[11.5px] font-semibold text-ink3">
+            {t([
+              `${6 - bid.rounds} rounds left before it has to be settled.`,
+              `Zamu ${6 - bid.rounds} zimebaki kabla ya kuamua.`,
+            ] as const)}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => setRevising(false)}
+              className="min-h-[44px] flex-1 rounded-full border border-line font-sans text-[13.5px] font-bold text-ink2"
+            >
+              {t(C.back)}
+            </button>
+            <button
+              onClick={() => {
+                onRevise(amount, note);
+                setRevising(false);
+                setNote("");
+              }}
+              disabled={busy || amount <= 0}
+              className="min-h-[44px] flex-[2] rounded-full bg-brand font-sans text-[13.5px] font-bold text-brand-ink"
+            >
+              {t(["Send price", "Tuma bei"] as const)}
+            </button>
+          </div>
+        </div>
+      ) : (
+        yourMove && (
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button
+              onClick={() => {
+                setAmount(bid.current_amount);
+                setRevising(true);
+              }}
+              disabled={busy || bid.rounds >= 6}
+              className="min-h-[48px] flex-[2] rounded-full bg-brand font-sans text-[14px] font-bold text-brand-ink hover:bg-brand-deep disabled:bg-surface3 disabled:text-ink3"
+            >
+              {t(["Change my price", "Badili bei yangu"] as const)}
+            </button>
+            <button
+              onClick={onWithdraw}
+              disabled={busy}
+              className="min-h-[48px] rounded-full px-5 font-sans text-[13.5px] font-bold text-danger"
+            >
+              {t(["Withdraw", "Jitoe"] as const)}
+            </button>
+          </div>
+        )
+      )}
+    </Panel>
   );
 }
 

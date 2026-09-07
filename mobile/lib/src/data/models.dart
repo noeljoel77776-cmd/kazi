@@ -341,9 +341,76 @@ class Job {
       );
 }
 
+/// One turn in a bid negotiation: who moved, to what number, and why.
+/// One of the worker's own live bids, as the inbox on their home screen shows
+/// it. Carries just enough of the job to be recognisable in a list.
+class MyBid {
+  MyBid({
+    required this.bidId,
+    required this.jobId,
+    required this.jobReference,
+    required this.jobTask,
+    required this.serviceNameEn,
+    required this.serviceNameSw,
+    required this.amount,
+    required this.currentAmount,
+    required this.rounds,
+    required this.status,
+    required this.yourMove,
+  });
+
+  final String bidId;
+  final String jobId;
+  final String jobReference;
+  final String jobTask;
+  final String serviceNameEn;
+  final String serviceNameSw;
+  final int amount;
+  final int currentAmount;
+  final int rounds;
+  final String status;
+  final bool yourMove;
+
+  factory MyBid.fromJson(Map<String, dynamic> j) => MyBid(
+        bidId: j['bid_id'] as String,
+        jobId: j['job_id'] as String,
+        jobReference: j['job_reference'] as String,
+        jobTask: j['job_task'] as String,
+        serviceNameEn: j['service_name_en'] as String? ?? '',
+        serviceNameSw: j['service_name_sw'] as String? ?? '',
+        amount: _int(j['amount']),
+        currentAmount: _int(j['current_amount']),
+        rounds: _int(j['rounds']),
+        status: j['status'] as String? ?? 'submitted',
+        yourMove: j['your_move'] as bool? ?? false,
+      );
+}
+
+class BidTurn {
+  BidTurn({
+    required this.authorRole,
+    required this.amount,
+    required this.note,
+  });
+
+  /// "customer" or "worker".
+  final String authorRole;
+  final int amount;
+  final String? note;
+
+  bool get fromWorker => authorRole == 'worker';
+
+  factory BidTurn.fromJson(Map<String, dynamic> j) => BidTurn(
+        authorRole: j['author_role'] as String? ?? 'worker',
+        amount: _int(j['amount']),
+        note: j['note'] as String?,
+      );
+}
+
 class Bid {
   Bid({
     required this.id,
+    required this.workerUserId,
     required this.workerName,
     required this.workerInitials,
     required this.workerRating,
@@ -353,9 +420,17 @@ class Bid {
     required this.estimatedDuration,
     required this.message,
     required this.bestMatch,
+    required this.status,
+    required this.currentAmount,
+    required this.counterAmount,
+    required this.counterNote,
+    required this.rounds,
+    required this.awaiting,
+    required this.turns,
   });
 
   final String id;
+  final String workerUserId;
   final String workerName;
   final String workerInitials;
   final double workerRating;
@@ -365,9 +440,26 @@ class Bid {
   final String estimatedDuration;
   final String message;
   final bool bestMatch;
+  final String status;
+
+  /// The live number — whatever the last side put on the table. Accepting
+  /// settles on this, not on the worker's opening price.
+  final int currentAmount;
+  final int? counterAmount;
+  final String? counterNote;
+  final int rounds;
+
+  /// Whose turn it is to move: "customer", "worker", or null once settled.
+  final String? awaiting;
+  final List<BidTurn> turns;
+
+  bool get open =>
+      status == 'submitted' || status == 'countered' || status == 'revised';
+  bool get settled => awaiting == null;
 
   factory Bid.fromJson(Map<String, dynamic> j) => Bid(
         id: j['id'] as String,
+        workerUserId: j['worker_user_id'] as String? ?? '',
         workerName: j['worker_name'] as String,
         workerInitials: j['worker_initials'] as String? ?? '?',
         workerRating: _double(j['worker_rating']),
@@ -377,6 +469,15 @@ class Bid {
         estimatedDuration: j['estimated_duration'] as String,
         message: j['message'] as String,
         bestMatch: j['best_match'] as bool? ?? false,
+        status: j['status'] as String? ?? 'submitted',
+        currentAmount: _int(j['current_amount'] ?? j['amount']),
+        counterAmount: j['counter_amount'] == null ? null : _int(j['counter_amount']),
+        counterNote: j['counter_note'] as String?,
+        rounds: _int(j['rounds']),
+        awaiting: j['awaiting'] as String?,
+        turns: ((j['messages'] as List?) ?? const [])
+            .map((e) => BidTurn.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

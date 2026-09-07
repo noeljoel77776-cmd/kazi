@@ -348,6 +348,23 @@ class ApiClient {
   Future<Job> acceptBid(String jobId, String bidId) async =>
       Job.fromJson(await _post('/jobs/$jobId/bids/$bidId/accept'));
 
+  /// Counter a bid. The customer counters the worker's price; the worker comes
+  /// back with a revision. Either way the number on the table moves.
+  Future<Bid> counterBid(String jobId, String bidId, int amount, String? note) async =>
+      Bid.fromJson(await _post('/jobs/$jobId/bids/$bidId/counter', {
+        'amount': amount,
+        if (note != null && note.isNotEmpty) 'note': note,
+      }));
+
+  /// The worker's own live bids, for the inbox on their home screen.
+  Future<List<MyBid>> myBids() async => (await _getList('/jobs/bids/mine'))
+      .map((e) => MyBid.fromJson(e as Map<String, dynamic>))
+      .toList();
+
+  /// Either side walks away: the worker withdraws, the customer declines.
+  Future<Bid> withdrawBid(String jobId, String bidId) async =>
+      Bid.fromJson(await _post('/jobs/$jobId/bids/$bidId/withdraw'));
+
   // ----------------------------------------------------------------- payment
 
   Future<PaymentQuote> quote(String jobId) async =>

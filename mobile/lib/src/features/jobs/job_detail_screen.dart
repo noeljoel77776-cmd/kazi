@@ -14,6 +14,7 @@ import '../../state/providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/kazi_map.dart';
 import '../../widgets/report_sheet.dart';
+import 'bid_card.dart';
 import 'dispatch_status.dart';
 import 'job_card.dart';
 import 'searching_map.dart';
@@ -149,7 +150,7 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             DispatchStatus(jobId: job.id),
 
           if (job.status == 'bidding' && isCustomer) _bidding(job, lang),
-          if (job.status == 'bidding' && !isCustomer) _placeBid(job, lang),
+          if (job.status == 'bidding' && !isCustomer) _workerBid(job, lang),
           if (trackedStatuses.contains(job.status) && job.worker != null)
             _tracking(job, lang, isAssignedWorker),
           if (job.status == 'payment_pending' && isCustomer) _payment(job, lang),
@@ -274,11 +275,19 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
               for (final b in rows)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _BidCard(
+                  child: BidCard(
                     bid: b,
                     busy: _busy,
                     onAccept: () => _run(
                       () async => ref.read(apiProvider).acceptBid(job.id, b.id),
+                    ),
+                    onCounter: (amount, note) => _run(
+                      () async => ref
+                          .read(apiProvider)
+                          .counterBid(job.id, b.id, amount, note),
+                    ),
+                    onDecline: () => _run(
+                      () async => ref.read(apiProvider).withdrawBid(job.id, b.id),
                     ),
                   ),
                 ),
@@ -320,7 +329,17 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     );
   }
 
-  Widget _placeBid(Job job, Lang lang) => _BidForm(
+  /// The worker's side of a bidding job.
+  ///
+  /// Once they have bid, this becomes their half of the negotiation: the
+  /// customer's counter-offer and a way to answer it. Showing the bid form
+  /// again would be a dead end — the API rejects a second bid on the same job.
+  Widget _workerBid(Job job, Lang lang) {
+    final mine = ref.watch(bidsProvider(job.id)).valueOrNull ?? const <Bid>[];
+    final bid = mine.isEmpty ? null : mine.first;
+
+    if (bid == null || !bid.open) {
+      return _BidForm(
         job: job,
         busy: _busy,
         onSubmit: (amount, duration, message) => _run(
@@ -332,6 +351,19 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
               ),
         ),
       );
+    }
+
+    return WorkerBidStatus(
+      bid: bid,
+      busy: _busy,
+      onRevise: (amount, note) => _run(
+        () async => ref.read(apiProvider).counterBid(job.id, bid.id, amount, note),
+      ),
+      onWithdraw: () => _run(
+        () async => ref.read(apiProvider).withdrawBid(job.id, bid.id),
+      ),
+    );
+  }
 
   // ----------------------------------------------------------------- tracking
 
@@ -497,112 +529,6 @@ class _TimelineRow extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BidCard extends ConsumerWidget {
-  const _BidCard({required this.bid, required this.busy, required this.onAccept});
-
-  final Bid bid;
-  final bool busy;
-  final VoidCallback onAccept;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.kazi;
-    final lang = ref.watch(langProvider);
-
-    return KaziCard(
-      active: bid.bestMatch,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (bid.bestMatch) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: c.brand,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                S.bestMatch(lang).toUpperCase(),
-                style: sans(9.5, weight: 800, color: c.brandInk).copyWith(letterSpacing: 0.8),
-              ),
-            ),
-            const SizedBox(height: 11),
-          ],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Avatar(bid.workerInitials, tone: bid.bestMatch),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            bid.workerName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: sans(15, weight: 700, color: c.ink),
-                          ),
-                        ),
-                        if (bid.workerVerification != null) ...[
-                          const SizedBox(width: 6),
-                          const VerifiedBadge(),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        StarRow(bid.workerRating),
-                        Text(' · ', style: sans(12, color: c.ink3)),
-                        Text(
-                          '${bid.workerCompletedJobs} ${S.jobs(lang)}',
-                          style: sans(12, weight: 600, color: c.ink2),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(tsh(bid.amount), style: sans(19, weight: 800, color: c.brand)),
-                  const SizedBox(height: 4),
-                  Text(bid.estimatedDuration, style: sans(11, weight: 600, color: c.ink3)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: c.surface2,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '"${bid.message}"',
-              style: sans(13, color: c.ink2, height: 1.55),
-            ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: busy ? null : onAccept,
-            icon: const Icon(Icons.check_rounded, size: 18),
-            label: Text(S.accept(lang)),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(44)),
           ),
         ],
       ),

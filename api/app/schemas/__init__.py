@@ -345,6 +345,31 @@ class JobOut(BaseModel):
     events: list[JobEventOut] = Field(default_factory=list)
 
 
+class MyBidOut(BaseModel):
+    """
+    One of the worker's own live bids, with just enough of the job to show it.
+
+    The board lists every open job matching a worker's skills, so a bid the
+    customer has countered was indistinguishable from one nobody had answered.
+    This is the worker's side of the offer inbox.
+    """
+
+    bid_id: str
+    job_id: str
+    job_reference: str
+    job_task: str
+    service_name_en: str
+    service_name_sw: str
+    amount: int
+    current_amount: int
+    rounds: int
+    status: BidStatus
+    #: "customer", "worker", or None once settled.
+    awaiting: str | None
+    #: True when the customer has moved and the worker owes a reply.
+    your_move: bool
+
+
 class BidSearchOut(BaseModel):
     """
     Live state of the hunt for a bidding job.

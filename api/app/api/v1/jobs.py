@@ -43,6 +43,7 @@ from app.schemas import (
     JobCreate,
     JobOut,
     JobStatusUpdate,
+    MyBidOut,
     MessageIn,
     MessageOut,
     OfferOut,
@@ -153,10 +154,28 @@ async def _load_job(db, job_id: str) -> Job:
     return job
 
 
-def _assert_participant(job: Job, user) -> None:
+def _open_bid_of(job: Job, user) -> Bid | None:
+    """The caller's own live bid on this job, if they have one."""
+    return next(
+        (
+            b
+            for b in job.bids
+            if b.worker_user_id == user.id and b.status in OPEN_BID_STATUSES
+        ),
+        None,
+    )
+
+
+def _assert_participant(job: Job, user, *, allow_bidder: bool = False) -> None:
     if job.customer_id == user.id:
         return
     if job.worker is not None and job.worker.user_id == user.id:
+        return
+    # A worker holding a live bid is a party to that negotiation. Without this
+    # they could answer a counter-offer through the API but never read it: a
+    # bidding job has no assigned worker, so the check above never matched and
+    # both the job and the counter came back 403.
+    if allow_bidder and _open_bid_of(job, user) is not None:
         return
     if user.has_role(Role.AGENT) or user.has_role(Role.ADMIN):
         return
@@ -328,7 +347,7 @@ async def open_jobs(user: CurrentUser, db: DbSession) -> list[JobOut]:
 @router.get("/{job_id}", response_model=JobOut)
 async def get_job(job_id: str, user: CurrentUser, db: DbSession) -> JobOut:
     job = await _load_job(db, job_id)
-    _assert_participant(job, user)
+    _assert_participant(job, user, allow_bidder=True)
 
     # Offers time out on read rather than on a schedule, so a worker who never
     # answers cannot hold the customer up.
@@ -339,6 +358,50 @@ async def get_job(job_id: str, user: CurrentUser, db: DbSession) -> JobOut:
 
     return job_out(job, include_events=True)
 
+
+@router.get("/bids/mine", response_model=list[MyBidOut])
+async def my_bids(user: CurrentUser, db: DbSession) -> list[MyBidOut]:
+    """
+    The worker's live bids, newest first, with the ones awaiting them flagged.
+
+    Without this a countered bid was only reachable by finding the job again on
+    the open board, where it looked like any other job nobody had answered.
+    """
+    profile = await db.scalar(select(WorkerProfile).where(WorkerProfile.user_id == user.id))
+    if profile is None:
+        return []
+
+    rows = await db.scalars(
+        select(Bid)
+        .options(selectinload(Bid.job).selectinload(Job.service))
+        .where(Bid.worker_user_id == user.id, Bid.status.in_(OPEN_BID_STATUSES))
+        .order_by(Bid.created_at.desc())
+        .limit(50)
+    )
+
+    out: list[MyBidOut] = []
+    for bid in rows:
+        job = bid.job
+        if job is None or job.status is not JobStatus.BIDDING:
+            continue
+        awaiting = "worker" if bid.status is BidStatus.COUNTERED else "customer"
+        out.append(
+            MyBidOut(
+                bid_id=bid.id,
+                job_id=job.id,
+                job_reference=job.reference,
+                job_task=job.task,
+                service_name_en=job.service.name_en,
+                service_name_sw=job.service.name_sw,
+                amount=bid.amount,
+                current_amount=bid.counter_amount or bid.amount,
+                rounds=bid.rounds,
+                status=bid.status,
+                awaiting=awaiting,
+                your_move=awaiting == "worker",
+            )
+        )
+    return out
 
 @router.get("/{job_id}/search", response_model=BidSearchOut)
 async def bid_search(job_id: str, user: CurrentUser, db: DbSession) -> BidSearchOut:
@@ -509,10 +572,22 @@ async def cancel_job(job_id: str, payload: CancelIn, user: CurrentUser, db: DbSe
 @router.get("/{job_id}/bids", response_model=list[BidOut])
 async def list_bids(job_id: str, user: CurrentUser, db: DbSession) -> list[BidOut]:
     job = await _load_job(db, job_id)
-    _assert_participant(job, user)
+    _assert_participant(job, user, allow_bidder=True)
+
     ranked = sorted(job.bids, key=lambda b: b.match_score, reverse=True)
-    best_id = ranked[0].id if ranked else None
-    return [bid_out(b, best_match=b.id == best_id) for b in ranked]
+    owns_job = (
+        job.customer_id == user.id
+        or user.has_role(Role.AGENT)
+        or user.has_role(Role.ADMIN)
+    )
+    if owns_job:
+        best_id = ranked[0].id if ranked else None
+        return [bid_out(b, best_match=b.id == best_id) for b in ranked]
+
+    # A bidder sees their own bid and nobody else's: the rest are competitors'
+    # prices on the same job. `best_match` is withheld too — it would say
+    # whether someone else is beating them.
+    return [bid_out(b) for b in ranked if b.worker_user_id == user.id]
 
 
 @router.post("/{job_id}/bids", response_model=BidOut, status_code=status.HTTP_201_CREATED)

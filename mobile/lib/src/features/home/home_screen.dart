@@ -10,6 +10,7 @@ import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../widgets/common.dart';
 import '../jobs/job_card.dart';
+import '../jobs/bid_card.dart';
 import '../jobs/offer_card.dart';
 import '../workers/worker_row.dart';
 
@@ -49,6 +50,10 @@ class HomeScreen extends ConsumerWidget {
 
               // A live offer outranks everything else on this screen.
               const OfferInbox(),
+
+              // Then any price of theirs still in play — a countered bid needs
+              // an answer and had nowhere to surface before.
+              const BidInbox(),
 
               active.when(
                 loading: () => const LoadingBlock(height: 90),
