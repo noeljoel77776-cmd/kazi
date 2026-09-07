@@ -117,6 +117,9 @@ export const BADGE_CHECK =
   "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 12.2l2.3 2.3 4.7-4.9";
 export const CASH = "M2.5 7h19v10h-19zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
 export const CLOCK = "M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z";
+export const SORT = "M7 4v16M7 4 4 7.5M7 4l3 3.5M17 20V4m0 16 3-3.5M17 20l-3-3.5";
+export const LIST_ROWS = "M4 7h16M4 12h16M4 17h16";
+export const MAP_FOLD = "M9 4.5 3.5 6.5v13L9 17.5m0-13 6 2m-6-2v13m6-11 5.5-2v13L15 19.5m0-13v13m-6-2 6 2";
 export const SLIDERS =
   "M4 7h10M18 7h2M4 12h2M10 12h10M4 17h8M16 17h4M14 5v4M6 10v4M12 15v4";
 

@@ -24,15 +24,17 @@ export async function signIn(page: Page, phone: string) {
   expect(verify.ok()).toBeTruthy();
   const tokens = await verify.json();
 
-  await page.goto("/");
-  await page.evaluate(
+  // Planted before the first navigation, not after. Loading the app signed out
+  // first meant its own 401 could call `tokens.clear()` and wipe the token
+  // that had just been written, which made every spec intermittently start
+  // logged out.
+  await page.addInitScript(
     ([access, refresh]) => {
       window.localStorage.setItem("kazi.access", access as string);
       window.localStorage.setItem("kazi.refresh", refresh as string);
     },
     [tokens.access_token, tokens.refresh_token],
   );
-  await page.reload();
   return tokens.access_token as string;
 }
 
@@ -64,4 +66,17 @@ export async function contrastRatio(page: Page, a: string, b: string) {
     },
     [a, b],
   );
+}
+
+/**
+ * Matches a control by its label in either language.
+ *
+ * The seeded customer's locale is Swahili, so specs match both rather than
+ * pinning copy that an account preference decides. Scoped to buttons because
+ * that is what these controls are, and it keeps the label from also matching
+ * the same word elsewhere on the page.
+ */
+export function either(page: import("@playwright/test").Page, labels: string[]) {
+  const escaped = labels.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return page.getByRole("button", { name: new RegExp(escaped.join("|")) });
 }

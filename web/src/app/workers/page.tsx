@@ -7,6 +7,7 @@ import {
   FilterBar,
   type WorkerFilters,
 } from "@/components/FilterBar";
+import { Icon, LIST_ROWS, MAP_FOLD } from "@/components/Icon";
 import { KaziMap, type MapPoint } from "@/components/KaziMap";
 import { WorkerCard } from "@/components/WorkerCard";
 import { api } from "@/lib/api";
@@ -148,29 +149,34 @@ function WorkersBrowser() {
         value={filters}
         onChange={setFilters}
         resultCount={visible.length}
+        view={
+          /* An underlined tab pair rather than a segmented pill: this switches
+             what you are looking at, which is a different kind of control from
+             the filters above it, and should not look like one of them. */
+          <div className="flex gap-1">
+            {(
+              [
+                ["list", LIST_ROWS, ["List", "Orodha"]],
+                ["map", MAP_FOLD, ["Map", "Ramani"]],
+              ] as const
+            ).map(([key, icon, label]) => (
+              <button
+                key={key}
+                onClick={() => setView(key)}
+                aria-pressed={view === key}
+                className={`flex min-h-[38px] items-center gap-[7px] border-b-2 px-3 font-sans text-[13.5px] font-bold transition-colors ${
+                  view === key
+                    ? "border-brand text-brand"
+                    : "border-transparent text-ink3 hover:text-ink2"
+                }`}
+              >
+                <Icon d={icon} size={15} width={2.1} />
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        }
       />
-
-      <div className="flex w-fit rounded-full border border-line bg-surface2 p-[3px]">
-        {(
-          [
-            ["list", ["List", "Orodha"]],
-            ["map", ["Map", "Ramani"]],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            onClick={() => setView(key)}
-            aria-pressed={view === key}
-            className={`min-h-[36px] rounded-full px-5 font-sans text-[13px] font-bold transition-colors ${
-              view === key
-                ? "bg-surface text-ink shadow-[var(--shadow)]"
-                : "text-ink3"
-            }`}
-          >
-            {t(label)}
-          </button>
-        ))}
-      </div>
 
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

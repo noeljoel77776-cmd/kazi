@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CHEVRON_DOWN, CLOSE, Icon, SEARCH, SLIDERS } from "./Icon";
+import { CHEVRON_DOWN, CLOSE, Icon, SEARCH, SLIDERS, SORT } from "./Icon";
 import { serviceName } from "@/lib/labels";
 import { useSession, useT } from "@/lib/session";
 import type { Service } from "@/lib/types";
@@ -23,25 +23,34 @@ export const defaultFilters: WorkerFilters = {
 };
 
 /**
- * Search bar in the Airbnb shape: one rounded pill holding the segments a
- * customer thinks in — what, where, how much — with everything else behind a
- * single Filters control rather than a wall of chips.
+ * Search on its own line, then the two controls that change the list: what is
+ * filtered, and how it is ordered.
+ *
+ * Sort used to be buried inside the Filters panel, which made the current
+ * order invisible until you opened it. It now sits beside Filters and shows
+ * the order it is in, so "nearest first" is a fact on the screen rather than
+ * something to go and check.
  */
 export function FilterBar({
   services,
   value,
   onChange,
   resultCount,
+  view,
 }: {
   services: Service[];
   value: WorkerFilters;
   onChange: (next: WorkerFilters) => void;
   resultCount: number;
+  /** The list/map switch, rendered beside the result count. */
+  view?: React.ReactNode;
 }) {
   const { lang } = useSession();
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const sortRef = useRef<HTMLDivElement>(null);
 
   // Close the panel on outside click or Escape, as a dialog should.
   useEffect(() => {
@@ -52,6 +61,7 @@ export function FilterBar({
       }
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -60,13 +70,39 @@ export function FilterBar({
     };
   }, [open]);
 
+  // The sort popover dismisses on the same gestures. Kept as its own effect so
+  // opening one does not depend on the other being closed.
+  useEffect(() => {
+    if (!sortOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
+        setSortOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSortOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [sortOpen]);
+
   const set = (patch: Partial<WorkerFilters>) => onChange({ ...value, ...patch });
 
+  // Sort is visible on its own control, so counting it here would report a
+  // hidden filter that is in plain sight.
   const activeCount =
     (value.service ? 1 : 0) +
     (value.verifiedOnly ? 1 : 0) +
-    (value.maxPrice !== null ? 1 : 0) +
-    (value.sort !== "nearest" ? 1 : 0);
+    (value.maxPrice !== null ? 1 : 0);
+
+  const SORTS = [
+    ["nearest", ["Nearest", "Karibu zaidi"]],
+    ["rating", ["Top rated", "Nyota nyingi"]],
+    ["cheapest", ["Lowest price", "Bei nafuu"]],
+  ] as const;
+  const sortLabel = t(SORTS.find(([k]) => k === value.sort)![1]);
 
   const serviceLabel = value.service
     ? serviceName(
@@ -80,65 +116,86 @@ export function FilterBar({
 
   return (
     <div className="relative">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        {/* The pill: search, then service, then the filters control. */}
-        <div className="flex flex-1 items-center rounded-full border border-line bg-surface p-[6px] shadow-[var(--shadow)]">
-          <label className="flex min-w-0 flex-1 items-center gap-2 rounded-full px-4 py-2">
-            <Icon d={SEARCH} size={17} width={2.2} className="flex-none text-ink3" />
-            <span className="sr-only">
-              {t(["Search workers", "Tafuta wafanyakazi"] as const)}
-            </span>
-            <input
-              value={value.query}
-              onChange={(e) => set({ query: e.target.value })}
-              placeholder={t([
-                "Search by name or skill",
-                "Tafuta kwa jina au ujuzi",
-              ] as const)}
-              className="min-w-0 flex-1 border-0 bg-transparent font-sans text-[14px] font-medium text-ink outline-none placeholder:text-ink3"
-            />
-            {value.query && (
-              <button
-                onClick={() => set({ query: "" })}
-                aria-label={t(["Clear search", "Futa utafutaji"] as const)}
-                className="grid h-6 w-6 flex-none place-items-center rounded-full text-ink3 hover:bg-surface2"
-              >
-                <Icon d={CLOSE} size={13} width={2.4} />
-              </button>
-            )}
-          </label>
-
-          <div className="hidden h-6 w-px bg-line sm:block" />
-
+      {/* Search on its own line: it is the widest thing a person types. */}
+      <label className="flex min-h-[50px] items-center gap-[10px] rounded-2xl border border-line bg-surface px-4 shadow-[var(--shadow)] focus-within:border-brand">
+        <Icon d={SEARCH} size={17} width={2.2} className="flex-none text-ink3" />
+        <span className="sr-only">
+          {t(["Search workers", "Tafuta wafanyakazi"] as const)}
+        </span>
+        <input
+          value={value.query}
+          onChange={(e) => set({ query: e.target.value })}
+          placeholder={t([
+            "Search by name or skill",
+            "Tafuta kwa jina au ujuzi",
+          ] as const)}
+          className="min-w-0 flex-1 border-0 bg-transparent font-sans text-[14.5px] font-medium text-ink outline-none placeholder:text-ink3"
+        />
+        {value.query && (
           <button
-            onClick={() => setOpen((v) => !v)}
-            className="hidden items-center gap-2 rounded-full px-4 py-2 font-sans text-[14px] font-semibold text-ink sm:flex"
+            onClick={() => set({ query: "" })}
+            aria-label={t(["Clear search", "Futa utafutaji"] as const)}
+            className="grid h-6 w-6 flex-none place-items-center rounded-full text-ink3 hover:bg-surface2"
           >
-            {serviceLabel}
+            <Icon d={CLOSE} size={13} width={2.4} />
+          </button>
+        )}
+      </label>
+
+      <div className="mt-[10px] flex items-center gap-[10px]">
+        <button
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className={`flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-2xl border font-sans text-[14px] font-bold transition-colors ${
+            activeCount > 0
+              ? "border-brand bg-brand text-brand-ink"
+              : "border-line bg-surface text-ink hover:border-ink3"
+          }`}
+        >
+          <Icon d={SLIDERS} size={16} width={2} />
+          {t(["Filters", "Vichujio"] as const)}
+          {activeCount > 0 && (
+            <span className="grid h-[21px] min-w-[21px] place-items-center rounded-full bg-white/25 px-1 font-sans text-[11.5px] font-extrabold">
+              {activeCount}
+            </span>
+          )}
+        </button>
+
+        <div className="relative flex-1" ref={sortRef}>
+          <button
+            onClick={() => setSortOpen((v) => !v)}
+            aria-expanded={sortOpen}
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-line bg-surface font-sans text-[14px] font-bold text-ink transition-colors hover:border-ink3"
+          >
+            <Icon d={SORT} size={16} width={2} className="text-ink3" />
+            {sortLabel}
             <Icon d={CHEVRON_DOWN} size={13} width={2.6} className="text-ink3" />
           </button>
 
-          <button
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className={`ml-auto flex min-h-[40px] flex-none items-center gap-2 rounded-full px-4 font-sans text-[13.5px] font-bold transition-colors ${
-              activeCount > 0
-                ? "bg-brand text-brand-ink"
-                : "bg-surface2 text-ink hover:bg-surface3"
-            }`}
-          >
-            <Icon d={SLIDERS} size={16} width={2} />
-            <span className="hidden sm:inline">
-              {t(["Filters", "Vichujio"] as const)}
-            </span>
-            {activeCount > 0 && (
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-white/25 px-1 font-sans text-[11px] font-extrabold">
-                {activeCount}
-              </span>
-            )}
-          </button>
+          {sortOpen && (
+            <div className="kz-up absolute inset-x-0 top-full z-50 mt-2 overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_20px_50px_rgba(0,0,0,.18)]">
+              {SORTS.map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => {
+                    set({ sort: key });
+                    setSortOpen(false);
+                  }}
+                  aria-pressed={value.sort === key}
+                  className={`flex w-full items-center gap-2 px-4 py-3 text-left font-sans text-[13.5px] font-semibold transition-colors hover:bg-surface2 ${
+                    value.sort === key ? "text-brand" : "text-ink2"
+                  }`}
+                >
+                  {t(label)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+      </div>
 
+      <div className="mt-3 flex items-center justify-between gap-3">
+        {view}
         <p className="flex-none font-sans text-[13px] font-semibold text-ink2">
           {resultCount}{" "}
           {t(
@@ -171,26 +228,6 @@ export function FilterBar({
                   onClick={() => set({ service: s.slug })}
                 >
                   {serviceName(s, lang)}
-                </Pill>
-              ))}
-            </div>
-          </Group>
-
-          <Group label={t(["Sort by", "Panga kwa"] as const)}>
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  ["nearest", ["Nearest", "Karibu zaidi"]],
-                  ["rating", ["Top rated", "Nyota nyingi"]],
-                  ["cheapest", ["Lowest price", "Bei nafuu"]],
-                ] as const
-              ).map(([key, label]) => (
-                <Pill
-                  key={key}
-                  selected={value.sort === key}
-                  onClick={() => set({ sort: key })}
-                >
-                  {t(label)}
                 </Pill>
               ))}
             </div>

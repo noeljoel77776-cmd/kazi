@@ -19,15 +19,21 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: "http://127.0.0.1:3100",
+    // `localhost`, not `127.0.0.1`: the API allows both now, but they are
+    // distinct CORS origins and only one of them is the app's own default.
+    baseURL: "http://localhost:3100",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "npm run dev",
-    url: "http://127.0.0.1:3100",
+    // The built app, not `next dev`. Testing the artifact that ships is the
+    // better default anyway, and on this machine the dev server's HMR socket
+    // fails in Chromium, which leaves the client unhydrated — every spec would
+    // be asserting against server-rendered HTML that never came alive.
+    command: "npm run build && npm run start",
+    url: "http://localhost:3100",
     reuseExistingServer: true,
-    timeout: 120_000,
+    timeout: 180_000,
   },
 });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ARROW_LEFT, Icon } from "./Icon";
+import { ARROW_LEFT, CHEVRON_DOWN, Icon } from "./Icon";
 import { C } from "@/lib/copy";
 import { useT } from "@/lib/session";
 
@@ -61,6 +61,48 @@ export function InverseButton({
       {icon}
       <span>{children}</span>
     </Link>
+  );
+}
+
+/**
+ * A select that looks like the rest of the app.
+ *
+ * Deliberately still a native `<select>` rather than a custom listbox: it keeps
+ * real keyboard support and, on a phone, the OS picker wheel — both of which a
+ * hand-rolled menu tends to lose. `appearance-none` drops the OS chevron so the
+ * closed control matches every other field, and this draws its own.
+ *
+ * The open menu is still drawn by the OS. That is the trade: styling it would
+ * mean owning focus management, type-ahead and screen-reader semantics, which
+ * is not worth it for a category list.
+ */
+export function Select({
+  value,
+  onChange,
+  children,
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <span className="relative block">
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`min-h-[52px] w-full appearance-none rounded-[14px] border-[1.5px] border-line bg-surface pl-4 pr-11 font-sans text-[15px] font-medium text-ink shadow-[var(--shadow)] outline-none focus:border-brand ${className}`}
+      >
+        {children}
+      </select>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-ink3"
+      >
+        <Icon d={CHEVRON_DOWN} size={15} width={2.6} />
+      </span>
+    </span>
   );
 }
 

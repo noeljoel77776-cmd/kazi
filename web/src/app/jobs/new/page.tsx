@@ -10,7 +10,7 @@ import {
   PIN,
   Sparkle,
 } from "@/components/Icon";
-import { Card, PrimaryButton, Radio } from "@/components/ui";
+import { Card, PrimaryButton, Radio, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { C } from "@/lib/copy";
 import { tsh } from "@/lib/domain";
@@ -176,47 +176,79 @@ function NewJobForm() {
           ] as const)}
         </p>
 
-        <label className="block">
-          <span className="mb-2 block font-sans text-[13px] font-bold text-ink">
+        {/*
+          Categories as pills, not a `<select>`. A native select draws the OS
+          chevron and the OS popup — the one control on the screen the design
+          never reaches — and it hid fourteen other categories behind a tap.
+          Services already appear as pills on Home and Workers, so this is also
+          the shape people have already learned.
+        */}
+        <div>
+          <span className="mb-[10px] block font-sans text-[13px] font-bold text-ink">
             {t(C.category)}
           </span>
-          <select
-            value={serviceSlug}
-            onChange={(e) => setServiceSlug(e.target.value)}
-            className={inputClass}
-          >
-            {services.map((s) => (
-              <option key={s.slug} value={s.slug}>
-                {serviceName(s, lang)}
-              </option>
-            ))}
-          </select>
-        </label>
+          <div className="flex flex-wrap gap-2">
+            {services.map((s) => {
+              const on = s.slug === serviceSlug;
+              return (
+                <button
+                  key={s.slug}
+                  onClick={() => setServiceSlug(s.slug)}
+                  aria-pressed={on}
+                  className={`flex min-h-[42px] items-center gap-2 rounded-full border px-[15px] font-sans text-[13.5px] font-bold transition-colors ${
+                    on
+                      ? "border-brand bg-brand text-brand-ink"
+                      : "border-line bg-surface text-ink2 hover:border-ink3 hover:text-ink"
+                  }`}
+                >
+                  <Icon
+                    d={s.icon_path}
+                    size={15}
+                    width={2.2}
+                    className="flex-none"
+                  />
+                  {serviceName(s, lang)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {service && service.tasks.length > 0 && (
           <div>
-            <span className="mb-2 block font-sans text-[13px] font-bold text-ink">
+            <span className="mb-[10px] block font-sans text-[13px] font-bold text-ink">
               {t(["Choose a task", "Chagua kazi"] as const)}
             </span>
-            <ul className="overflow-hidden rounded-2xl border border-line bg-surface">
-              {service.tasks.map((task, i) => (
+            <ul className="flex flex-col gap-2">
+              {service.tasks.map((task) => (
                 <li key={task.id}>
                   <button
                     onClick={() => chooseTask(service, task)}
-                    className={`flex w-full items-center gap-3 px-4 py-[14px] text-left transition-colors hover:bg-surface2 ${
-                      i < service.tasks.length - 1 ? "border-b border-line" : ""
-                    }`}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-[15px] text-left shadow-[var(--shadow)] transition-colors hover:border-brand"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block font-sans text-[14.5px] font-bold text-ink">
+                      <span className="block font-sans text-[15px] font-bold text-ink">
                         {lang === "sw" ? task.name_sw : task.name_en}
                       </span>
-                      <span className="mt-[2px] block font-sans text-[12.5px] font-medium text-ink3">
-                        {task.typical_duration} · {tsh(task.price_min)}–
-                        {task.price_max.toLocaleString("en-US")}
+                      <span className="mt-[3px] block font-sans text-[12.5px] font-semibold text-ink2">
+                        {task.typical_duration}
                       </span>
                     </span>
-                    <Icon d={CHEVRON_RIGHT} size={16} width={2.4} className="flex-none text-ink3" />
+                    {/*
+                      The price is what the choice turns on, so it gets its own
+                      column and real weight. It used to trail the duration in
+                      the dimmest colour on the screen.
+                    */}
+                    <span className="flex-none font-sans text-[14px] font-extrabold text-ink">
+                      {tsh(task.price_min)}–
+                      {task.price_max.toLocaleString("en-US")}
+                    </span>
+                    <Icon
+                      d={CHEVRON_RIGHT}
+                      size={17}
+                      width={2.6}
+                      className="flex-none text-ink3"
+                    />
                   </button>
                 </li>
               ))}
@@ -224,9 +256,11 @@ function NewJobForm() {
           </div>
         )}
 
+        {/* Solid, not dashed: a dashed border reads as a placeholder or a drop
+            target, and this is a real action. */}
         <button
           onClick={() => setStep("describe")}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-line font-sans text-[14.5px] font-bold text-ink2"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border-[1.5px] border-line bg-surface font-sans text-[14.5px] font-bold text-ink shadow-[var(--shadow)] transition-colors hover:border-brand"
         >
           <Sparkle size={16} />
           {t([
@@ -349,17 +383,13 @@ function NewJobForm() {
       </Field>
 
       <Field label={t(C.category)}>
-        <select
-          value={serviceSlug}
-          onChange={(e) => setServiceSlug(e.target.value)}
-          className={inputClass}
-        >
+        <Select value={serviceSlug} onChange={setServiceSlug}>
           {services.map((s) => (
             <option key={s.slug} value={s.slug}>
               {serviceName(s, lang)}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
 
       <Field label={t(C.duration)}>
@@ -443,17 +473,13 @@ function NewJobForm() {
           </div>
         ) : (
           <>
-            <select
-              value={addressId ?? ""}
-              onChange={(e) => setAddressId(e.target.value)}
-              className={inputClass}
-            >
+            <Select value={addressId ?? ""} onChange={setAddressId}>
               {addresses.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.label} — {a.line1}
                 </option>
               ))}
-            </select>
+            </Select>
             <button
               onClick={() => setPickSaved(false)}
               className="mt-3 font-sans text-[13px] font-bold text-brand underline underline-offset-4"

@@ -146,15 +146,8 @@ defect, not a rough edge.
 - Push, SMS and email delivery — notifications are written to the database and the
   in-app channel is live; the other channels queue rows for a delivery worker
 - Photo and document upload to secure storage (the API takes storage references)
-- Automated tests for the web app — a Playwright suite is scaffolded under
-  `web/e2e` and its cascade specs pass, but the signed-out landing route is
-  currently stuck on its loading skeleton (see below), so the flow specs are
-  unfinished
-- The signed-out landing page never leaves its loading skeleton: React mounts,
-  no asset fails and nothing throws, but the session effect never resolves, so
-  a first-time visitor sees three grey bars. Signed-in routes are unaffected,
-  which is why it went unnoticed until a browser test loaded the app with an
-  empty `localStorage`
+- Real payment provider integration, push/SMS delivery workers and photo upload
+  remain the outstanding gaps (listed above)
 
 ---
 
@@ -187,6 +180,29 @@ mobile/
     state/       Riverpod providers
     features/    auth, home, jobs, workers, account
 ```
+
+## Verifying the web app
+
+```bash
+cd web
+npm run typecheck
+npm run test:e2e                  # 12 Playwright specs in real Chromium
+```
+
+Playwright drives the **built** app (`next build && next start`), not `next dev`:
+testing the artifact that ships is the better default, and every UI bug found in
+this project so far was a CSS cascade failure — an unlayered `a` and `button`
+reset outranking every Tailwind utility — which only appears with the stylesheet
+compiled and the cascade applied. Several specs assert computed styles and
+contrast ratios for that reason, so the class of bug that silently stripped
+every chip's background cannot come back unnoticed.
+
+Note for local work: on some machines the dev server's HMR websocket fails in
+Chromium, which leaves the client unhydrated — the page renders its
+server-rendered HTML and never comes alive. If the app looks inert in `next dev`,
+run the build (`npm run build && npm run start`) and it will behave. The API
+allows both `localhost` and `127.0.0.1` origins because they are the same host
+but distinct to CORS, and mixing them silently signs the browser out.
 
 ## Verifying the backend
 

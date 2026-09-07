@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { JobCard } from "@/components/JobCard";
 import { useEffect, useState } from "react";
-import { JobCard } from "@/app/page";
 import { OfferInbox } from "@/components/Dispatch";
 import { PrimaryButton } from "@/components/ui";
 import { api } from "@/lib/api";
