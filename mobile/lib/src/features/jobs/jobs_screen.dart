@@ -162,7 +162,15 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
             loading: () => const LoadingBlock(),
             error: (e, __) => ErrorNote('$e'),
             data: (rows) => rows.isEmpty
-                ? EmptyState(S.nothingYet(lang))
+                // Specific, because "nothing yet" beside a full board of open
+                // jobs reads as if the app has lost something.
+                ? EmptyState(
+                    const TP(
+                      'No job assigned to you right now. Take one from the '
+                          'board above.',
+                      'Hakuna kazi uliyopewa kwa sasa. Chagua moja hapo juu.',
+                    )(lang),
+                  )
                 : Column(
                     children: [
                       for (final j in rows)

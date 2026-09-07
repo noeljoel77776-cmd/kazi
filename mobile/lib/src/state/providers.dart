@@ -173,9 +173,23 @@ final activeJobsProvider = FutureProvider<List<Job>>((ref) {
   return ref.watch(apiProvider).jobs(active: true);
 });
 
-final jobHistoryProvider = FutureProvider<List<Job>>((ref) {
+/// Everything finished, from both sides of the marketplace.
+///
+/// One account can hire and be hired, and the history tab only ever asked for
+/// the customer side — so a worker's completed jobs appeared nowhere, which is
+/// why they were being left in "Assigned to me".
+final jobHistoryProvider = FutureProvider<List<Job>>((ref) async {
   ref.watch(accountKeyProvider);
-  return ref.watch(apiProvider).jobs(active: false);
+  final api = ref.watch(apiProvider);
+  final asCustomer = await api.jobs(active: false);
+  if (!(ref.watch(sessionProvider).user?.isWorker ?? false)) return asCustomer;
+
+  final asWorker = await api.jobs(role: 'worker', active: false);
+  final byId = {for (final j in asCustomer) j.id: j};
+  for (final j in asWorker) {
+    byId[j.id] = j;
+  }
+  return byId.values.toList();
 });
 
 final nearbyWorkersProvider = FutureProvider<List<Worker>>((ref) async {
@@ -316,7 +330,18 @@ final openJobsProvider = FutureProvider<List<Job>>((ref) {
   return ref.watch(apiProvider).openJobs();
 });
 
+/// Work the worker currently holds.
+///
+/// Unfiltered this returned every job they had ever been assigned, so
+/// "Assigned to me" filled up with cancelled and paid ones and the work they
+/// actually had to do was buried among them.
 final workerJobsProvider = FutureProvider<List<Job>>((ref) {
   ref.watch(accountKeyProvider);
-  return ref.watch(apiProvider).jobs(role: 'worker');
+  return ref.watch(apiProvider).jobs(role: 'worker', active: true);
+});
+
+/// Work the worker has finished or lost.
+final workerHistoryProvider = FutureProvider<List<Job>>((ref) {
+  ref.watch(accountKeyProvider);
+  return ref.watch(apiProvider).jobs(role: 'worker', active: false);
 });

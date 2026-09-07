@@ -100,6 +100,24 @@ void main() {
       reason: 'run scripts/bid_search_e2e.sh first so the board has a job',
     );
 
+    // "Assigned to me" asked for every job the worker had ever been given,
+    // so it filled with cancelled and paid ones — 40 of them against the
+    // seeded data — and any live assignment was buried among them.
+    for (final dead in [
+      'Cancelled',
+      'Imesitishwa',
+      'Paid',
+      'Imelipwa',
+      'Completed',
+      'Imekamilika',
+    ]) {
+      expect(
+        find.text(dead),
+        findsNothing,
+        reason: 'a finished job does not belong on the work board',
+      );
+    }
+
     debugPrint('worker board verified');
   });
 }
