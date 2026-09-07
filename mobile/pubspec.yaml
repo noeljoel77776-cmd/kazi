@@ -1,0 +1,50 @@
+name: kazi_mobile
+description: "KAZI — find someone, get it done."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # State and routing
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.8.1
+
+  # Networking
+  dio: ^5.7.0
+
+  # Storage — tokens go in the keychain/keystore, preferences in shared prefs.
+  flutter_secure_storage: ^9.2.4
+  shared_preferences: ^2.3.5
+
+  # Maps
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+
+  # Platform
+  geolocator: ^13.0.2
+  intl: ^0.20.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    # Variable fonts: weight is selected with FontVariation('wght', n) in the
+    # theme, so one file covers the whole family.
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit.ttf
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf

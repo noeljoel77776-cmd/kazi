@@ -1,0 +1,25 @@
+# Python
+api/.venv/
+__pycache__/
+*.pyc
+api/.env
+
+# Node
+web/node_modules/
+web/.next/
+web/.env.local
+*.tsbuildinfo
+next-env.d.ts
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/ephemeral/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/.flutter-plugins-dependencies
+
+# OS
+.DS_Store

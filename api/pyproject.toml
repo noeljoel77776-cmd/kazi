@@ -1,0 +1,20 @@
+[project]
+name = "kazi-api"
+version = "0.1.0"
+description = "KAZI platform API — on-demand labour marketplace for Tanzania"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.141",
+    "sqlalchemy[asyncio]>=2.0.40",
+    "asyncpg>=0.30",
+    "alembic>=1.16",
+    "pydantic-settings>=2.10",
+    "pyjwt>=2.10",
+    "argon2-cffi>=25.1",
+    "python-multipart>=0.0.20",
+    "anthropic>=0.72",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

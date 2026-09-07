@@ -1,0 +1,250 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* KAZI design tokens — mirrors the tokens in the Claude Design canvas 1:1. */
+:root {
+  --bg: #f6f5f2;
+  --surface: #ffffff;
+  --surface2: #f1efea;
+  --surface3: #eae7e0;
+  --ink: #10201c;
+  --ink2: #5a6b66;
+  --ink3: #8b9a95;
+  --line: #e2e0da;
+  --brand: #0c6b5c;
+  --brandInk: #ffffff;
+  --brandSoft: #e3f0ec;
+  --brandDeep: #08483e;
+  --accent: #f2b12a;
+  --accentSoft: #fdf1d8;
+  --accentInk: #6b4a00;
+  --danger: #c0392b;
+  --dangerSoft: #fbe9e7;
+  --success: #148a5f;
+  --successSoft: #e4f4ec;
+  --info: #2563a8;
+  --infoSoft: #e6eff9;
+  /* Inverse call to action: a light button that sits on a brand-coloured
+     surface. Deliberately identical in both themes — the surface underneath is
+     brand green either way, so flipping these would only cost contrast. */
+  --onBrand: #ffffff;
+  --onBrandHover: #e9f1ee;
+  --onBrandInk: #08483e;
+  --shadow: 0 1px 2px rgba(16, 32, 28, 0.06), 0 8px 24px rgba(16, 32, 28, 0.07);
+  --shadowUp: 0 -6px 20px rgba(16, 32, 28, 0.07);
+}
+
+:root[data-theme="dark"] {
+  --bg: #081310;
+  --surface: #132420;
+  --surface2: #1b302a;
+  --surface3: #233c35;
+  --ink: #f2f6f4;
+  --ink2: #9bb0aa;
+  --ink3: #6e837e;
+  --line: #2a4a42;
+  --brand: #2fa98f;
+  --brandInk: #04231d;
+  --brandSoft: #123a32;
+  --brandDeep: #2fa98f;
+  --accent: #f2b12a;
+  --accentSoft: #3a2e12;
+  --accentInk: #f7d89b;
+  --danger: #e4796b;
+  --dangerSoft: #3a1e1a;
+  --success: #3fc08d;
+  --successSoft: #0f3527;
+  --info: #7fb2ea;
+  --infoSoft: #12283f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadowUp: 0 -6px 20px rgba(0, 0, 0, 0.4);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface2);
+  --color-surface3: var(--surface3);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brandInk);
+  --color-brand-soft: var(--brandSoft);
+  --color-brand-deep: var(--brandDeep);
+  --color-on-brand: var(--onBrand);
+  --color-on-brand-hover: var(--onBrandHover);
+  --color-on-brand-ink: var(--onBrandInk);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accentSoft);
+  --color-accent-ink: var(--accentInk);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--dangerSoft);
+  --color-success: var(--success);
+  --color-success-soft: var(--successSoft);
+  --font-display: Outfit, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Manrope, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Base layer, not unlayered: unlayered declarations outrank every cascade
+   layer, so an unlayered `a` rule silently beat each Tailwind `text-*` utility
+   on every link in the app — muted footer links and inverse buttons rendered
+   brand green no matter what class they carried. */
+@layer base {
+  a {
+    color: var(--brand);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--brandDeep);
+    text-decoration: underline;
+  }
+}
+
+@layer base {
+  /* Same reason as the `a` rule above: unlayered, this reset outranked every
+     Tailwind utility, so `bg-*`, `border-*` and `text-*` did nothing on a
+     button and chips rendered as bare text with no selected state. */
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border: 0;
+    background: none;
+    color: inherit;
+  }
+
+  textarea,
+  input {
+    font-family: inherit;
+  }
+}
+
+/* Hide scrollbars on the horizontal rails and the phone body, as in the design. */
+.kz-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+.kz-scroll {
+  scrollbar-width: none;
+}
+
+.leaflet-container {
+  background: var(--surface2) !important;
+  font-family: Manrope, system-ui, sans-serif;
+  /* Leaflet's internal panes go up to z-index 700. Pinning the container to a
+     stacking context of its own keeps them from painting over overlays such as
+     the filter panel. */
+  isolation: isolate;
+  z-index: 0;
+}
+.leaflet-pane,
+.leaflet-top,
+.leaflet-bottom {
+  z-index: auto !important;
+}
+.leaflet-control-attribution {
+  font-size: 8px !important;
+  background: rgba(255, 255, 255, 0.72) !important;
+  color: #333 !important;
+}
+
+@keyframes kzspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes kzpulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.94);
+  }
+}
+@keyframes kzshimmer {
+  0% {
+    background-position: -320px 0;
+  }
+  100% {
+    background-position: 320px 0;
+  }
+}
+@keyframes kzup {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes kztoast {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kz-spin {
+  animation: kzspin 0.7s linear infinite;
+}
+.kz-pulse {
+  animation: kzpulse 1.5s ease-in-out infinite;
+}
+.kz-up {
+  animation: kzup 0.25s ease;
+}
+.kz-toast {
+  animation: kztoast 0.28s ease;
+}
+.kz-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--surface2) 25%,
+    var(--surface3) 50%,
+    var(--surface2) 75%
+  );
+  background-size: 320px 100%;
+  animation: kzshimmer 1.2s linear infinite;
+}
+
+/* Every interactive control keeps a 44px touch target, per the foundations panel. */
+.kz-tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Map tinting. The OSM raster is desaturated in light mode and inverted in
+   dark mode so it sits under the KAZI palette instead of fighting it. */
+.kz-map-light .leaflet-tile-pane {
+  filter: saturate(0.72) contrast(0.96) brightness(1.03);
+}
+.kz-map-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) saturate(0.55) brightness(0.86)
+    contrast(1.05);
+}
+.kz-pin {
+  background: none;
+  border: 0;
+}

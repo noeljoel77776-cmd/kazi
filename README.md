@@ -1,0 +1,198 @@
+# KAZI
+
+**Find someone. Get it done.** — an on-demand labour marketplace for Tanzania, connecting
+customers with verified workers for household, manual and technical jobs.
+
+This repository holds the whole system:
+
+| Part | Stack | Path | Runs on |
+|---|---|---|---|
+| **API** | FastAPI · SQLAlchemy 2 (async) · PostgreSQL · Pydantic v2 | `api/` | `:4000` |
+| **Web** | Next.js 16 (App Router) · TypeScript · Tailwind v4 | `web/` | `:3100` |
+| **Mobile** | Flutter 3 · Riverpod · go\_router · Dio | `mobile/` | iOS · Android |
+
+One API serves both clients, so the customer app, the worker app, and the agent and
+admin panels all share a single contract.
+
+---
+
+## Running it
+
+Three terminals. Postgres must be running first.
+
+```bash
+# 0. Database (once)
+brew services start postgresql@17
+createdb -O kazi kazi
+```
+
+```bash
+# 1. API
+cd api
+python3 -m venv .venv && .venv/bin/pip install -e .
+cp .env.example .env
+.venv/bin/alembic upgrade head             # create the schema
+.venv/bin/python -m scripts.seed           # services, workers, staff accounts
+.venv/bin/python -m uvicorn app.main:app --port 4000 --reload
+```
+
+```bash
+# 2. Web
+cd web
+npm install
+cp .env.example .env.local
+npm run dev                                # http://localhost:3100
+```
+
+```bash
+# 3. Mobile
+cd mobile
+flutter pub get
+flutter run                                # pick an iOS or Android device
+```
+
+Interactive API docs: <http://127.0.0.1:4000/docs>
+
+### Signing in
+
+Registration and sign-in are the same action — a phone number is the identity. Outside
+production the SMS code is returned in the response (and shown in both clients), so no
+SMS gateway is needed for development.
+
+Seeded accounts:
+
+| Role | Phone |
+|---|---|
+| Customer | `+255 712 345 678` |
+| Worker | `+255 712 000 001` … `+255 712 000 006` |
+| Agent | `+255 713 000 001` |
+| Admin | `+255 713 000 002` |
+
+### Pointing the mobile app at a backend
+
+```bash
+flutter run --dart-define=KAZI_API=https://api.kazi.co.tz/api/v1
+```
+
+Without the flag it targets `127.0.0.1:4000` on iOS and `10.0.2.2:4000` on the Android
+emulator.
+
+---
+
+## What is implemented
+
+**Marketplace** — service catalogue with 51 predefined tasks, worker profiles with
+skills and price lists, availability and live location, job creation from a dropped GPS
+pin (reverse geocoded, no address to type), a weighted matching engine, the full job
+state machine, and job messaging.
+
+**Dispatch** — an instant job is not browsed. The matching engine ranks candidates and
+offers the job to the nearest suitable worker for 45 seconds; decline or time out and it
+moves to the next automatically. When nobody nearby accepts, the job opens for bids
+rather than failing. Offers expire on read, so the system needs no scheduler to be
+correct.
+
+**Bid negotiation** — counter-offers in both directions, capped at six rounds, with the
+whole exchange kept as a thread. Accepting settles on whatever number is currently on
+the table.
+
+**Bid requests reach workers** — a job posted for bids is not left on a board waiting to
+be found. It is pushed to the nearest ten workers who actually offer that service,
+ranked by the same engine instant dispatch uses, with a suggested price each one can act
+on. Polling the customer's search view widens the invitation as workers come free, and a
+worker already invited is never notified twice.
+
+**The customer watches the search** — while a job is taking bids the phone shows a live
+map with a radar running out from the pin, the workers found so far, and counters for how
+many have been reached and how many have answered. When nobody nearby offers that
+service it says so plainly rather than implying a search that cannot succeed.
+
+**Trust and safety** — four verification levels with an agent review queue, two-way
+reviews across five rating categories, AI-screened review moderation, reporting a person
+from either client, disputes that freeze a job, fraud risk scoring, suspensions, and an
+append-only audit log. No report or score ever penalises anyone automatically — an agent
+decides.
+
+**Payments** — a provider abstraction with a sandbox implementation, platform fee,
+funds held until the customer confirms, capture, worker settlement records, and
+agent-initiated refunds.
+
+**Roles** — customer, worker, agent and admin, enforced by dependency guards on every
+route. Agents deliberately hold no administrator rights: they cannot grant roles or
+change platform settings.
+
+**AI layer** — KAZI Assist classifies a free-text job description (in English or
+Swahili) into a category, duration and fair price range; a second classifier screens
+review comments. Both degrade to deterministic local rules when the model is
+unreachable, so a customer is never blocked by connectivity. Neither ever makes an
+irreversible decision — a person decides every verification, suspension and refund.
+
+## What is not built yet
+
+- Real payment provider integrations (the sandbox provider stands in for a licensed
+  mobile-money or card processor)
+- Push, SMS and email delivery — notifications are written to the database and the
+  in-app channel is live; the other channels queue rows for a delivery worker
+- Photo and document upload to secure storage (the API takes storage references)
+- Bid negotiation UI in the Flutter app — the backend and web app have it
+- Automated tests for the web app (the API and the Flutter app are covered)
+
+---
+
+## Layout
+
+```
+api/
+  app/
+    core/        config, security, RBAC dependencies
+    db/          engine and session
+    models/      SQLAlchemy models + the job state machine
+    schemas/     the public API contract
+    api/v1/      routers: auth, me, services, workers, jobs, payments,
+                 reviews, trust, agent, admin
+    services/    matching engine, AI layer, payment providers,
+                 notifications, fraud scoring, audit
+  alembic/       migrations
+  scripts/       seed.py, reset_demo.py, e2e.sh, dispatch_e2e.sh,
+                 negotiation_e2e.sh, bid_search_e2e.sh
+  tests/         pytest suite
+web/
+  src/app/       routes: /, /signin, /jobs, /jobs/new, /jobs/[id],
+                 /workers, /workers/[id], /account, /agent, /admin
+  src/lib/       API client, session, types, i18n
+mobile/
+  lib/src/
+    core/        theme (design tokens), formatting, EN/SW copy
+    data/        API client and models
+    state/       Riverpod providers
+    features/    auth, home, jobs, workers, account
+```
+
+## Verifying the backend
+
+```bash
+cd api
+.venv/bin/python -m pytest        # 44 unit tests
+./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
+./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
+./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price
+./scripts/bid_search_e2e.sh       # a bid job reaching nearby workers, idempotently
+```
+
+Each script resets the demo marketplace first (`scripts/reset_demo.py`), so they are
+repeatable and order-independent.
+
+The unit tests cover the matching engine's ranking rules, the job state machine, the AI
+layer's offline fallback, phone normalisation and role gating, and fee arithmetic. The
+end-to-end script
+
+Walks a customer and two workers through sign-in, Assist, posting, matching, bidding,
+acceptance, the status machine, payment, review moderation and the admin dashboard,
+asserts that a customer cannot reach the admin panel.
+
+## Design
+
+The visual language — colours, type scale, spacing, 44px minimum touch targets — comes
+from the KAZI design canvas and is defined once per client: CSS custom properties in
+`web/src/app/globals.css`, and a `ThemeExtension` in `mobile/lib/src/core/theme.dart`.
+Both clients ship English and Swahili, light and dark.
