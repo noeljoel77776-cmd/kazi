@@ -27,10 +27,8 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    // The built app, not `next dev`. Testing the artifact that ships is the
-    // better default anyway, and on this machine the dev server's HMR socket
-    // fails in Chromium, which leaves the client unhydrated — every spec would
-    // be asserting against server-rendered HTML that never came alive.
+    // The built app, not `next dev`: specs should assert against the artifact
+    // that ships, and a build removes HMR from the picture entirely.
     command: "npm run build && npm run start",
     url: "http://localhost:3100",
     reuseExistingServer: true,

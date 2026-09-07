@@ -197,12 +197,14 @@ compiled and the cascade applied. Several specs assert computed styles and
 contrast ratios for that reason, so the class of bug that silently stripped
 every chip's background cannot come back unnoticed.
 
-Note for local work: on some machines the dev server's HMR websocket fails in
-Chromium, which leaves the client unhydrated — the page renders its
-server-rendered HTML and never comes alive. If the app looks inert in `next dev`,
-run the build (`npm run build && npm run start`) and it will behave. The API
-allows both `localhost` and `127.0.0.1` origins because they are the same host
-but distinct to CORS, and mixing them silently signs the browser out.
+Note for local work: reach the dev server at `http://localhost:3100`, not
+`http://127.0.0.1:3100`. On the loopback IP the Turbopack HMR websocket fails to
+connect (`ERR_INVALID_HTTP_RESPONSE`), and its client gates hydration on that
+socket — so the page renders its server HTML and never comes alive, with no error
+beyond the socket retries. On `localhost` it connects and the app behaves.
+
+The API allows both origins anyway, because they are the same host but distinct
+to CORS, and mixing them silently signs the browser out.
 
 ## Verifying the backend
 
