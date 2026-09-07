@@ -19,13 +19,18 @@ class JobsScreen extends ConsumerStatefulWidget {
 enum _Tab { active, history, work }
 
 class _JobsScreenState extends ConsumerState<JobsScreen> {
-  _Tab _tab = _Tab.active;
+  /// Null until the person picks one, so the default can depend on who they
+  /// are. A worker used to land on "Active", which lists jobs they posted as a
+  /// customer — so a worker who has never hired anyone was shown an empty list
+  /// and told to post a job, with their actual work a tab away.
+  _Tab? _tab;
 
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
     final lang = ref.watch(langProvider);
     final isWorker = ref.watch(sessionProvider).user?.isWorker ?? false;
+    final tab = _tab ?? (isWorker ? _Tab.work : _Tab.active);
 
     return Scaffold(
       appBar: AppBar(
@@ -49,34 +54,37 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 children: [
+                  // A worker's reason for opening this screen is finding work,
+                  // so it leads. "My work" described the smaller half of what
+                  // the tab holds and read as work already assigned.
+                  if (isWorker)
+                    KaziChip(
+                      label: const TP('Find work', 'Pata kazi')(lang),
+                      selected: tab == _Tab.work,
+                      onTap: () => setState(() => _tab = _Tab.work),
+                    ),
                   KaziChip(
                     label: const TP('Active', 'Zinazoendelea')(lang),
-                    selected: _tab == _Tab.active,
+                    selected: tab == _Tab.active,
                     onTap: () => setState(() => _tab = _Tab.active),
                   ),
                   KaziChip(
                     label: const TP('History', 'Zilizopita')(lang),
-                    selected: _tab == _Tab.history,
+                    selected: tab == _Tab.history,
                     onTap: () => setState(() => _tab = _Tab.history),
                   ),
-                  if (isWorker)
-                    KaziChip(
-                      label: const TP('My work', 'Kazi zangu')(lang),
-                      selected: _tab == _Tab.work,
-                      onTap: () => setState(() => _tab = _Tab.work),
-                    ),
                 ],
               ),
             ),
-            Expanded(child: _body(lang)),
+            Expanded(child: _body(tab, lang)),
           ],
         ),
       ),
     );
   }
 
-  Widget _body(Lang lang) {
-    switch (_tab) {
+  Widget _body(_Tab tab, Lang lang) {
+    switch (tab) {
       case _Tab.active:
         return _list(ref.watch(activeJobsProvider), lang, activeJobsProvider);
       case _Tab.history:
@@ -109,7 +117,10 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
             itemCount: rows.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (_, i) => JobCard(job: rows[i]),
+            itemBuilder: (_, i) => KaziReveal(
+              index: i,
+              child: JobCard(job: rows[i]),
+            ),
           ),
         );
       },

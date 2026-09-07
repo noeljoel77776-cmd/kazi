@@ -11,6 +11,7 @@ import 'features/jobs/new_job_screen.dart';
 import 'features/shell.dart';
 import 'features/workers/worker_detail_screen.dart';
 import 'features/workers/workers_screen.dart';
+import 'core/theme.dart';
 import 'state/providers.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -32,35 +33,71 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     refreshListenable: _SessionListenable(ref),
     routes: [
-      GoRoute(path: '/signin', builder: (_, __) => const SignInScreen()),
+      GoRoute(path: '/signin', pageBuilder: (_, __) => _tab(const SignInScreen())),
       ShellRoute(
         navigatorKey: _shellKey,
         builder: (context, state, child) => AppShell(state: state, child: child),
         routes: [
-          GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
-          GoRoute(path: '/jobs', builder: (_, __) => const JobsScreen()),
-          GoRoute(path: '/workers', builder: (_, __) => const WorkersScreen()),
-          GoRoute(path: '/account', builder: (_, __) => const AccountScreen()),
+          GoRoute(path: '/', pageBuilder: (_, __) => _tab(const HomeScreen())),
+          GoRoute(path: '/jobs', pageBuilder: (_, __) => _tab(const JobsScreen())),
+          GoRoute(path: '/workers', pageBuilder: (_, __) => _tab(const WorkersScreen())),
+          GoRoute(path: '/account', pageBuilder: (_, __) => _tab(const AccountScreen())),
         ],
       ),
       GoRoute(
         path: '/jobs/new',
         parentNavigatorKey: _rootKey,
-        builder: (_, __) => const NewJobScreen(),
+        pageBuilder: (_, __) => _pushed(const NewJobScreen()),
       ),
       GoRoute(
         path: '/jobs/:id',
         parentNavigatorKey: _rootKey,
-        builder: (_, state) => JobDetailScreen(jobId: state.pathParameters['id']!),
+        pageBuilder: (_, state) =>
+            _pushed(JobDetailScreen(jobId: state.pathParameters['id']!)),
       ),
       GoRoute(
         path: '/workers/:id',
         parentNavigatorKey: _rootKey,
-        builder: (_, state) => WorkerDetailScreen(workerId: state.pathParameters['id']!),
+        pageBuilder: (_, state) =>
+            _pushed(WorkerDetailScreen(workerId: state.pathParameters['id']!)),
       ),
     ],
   );
 });
+
+/// A pushed screen: rises a little as it fades in, and the one behind it holds
+/// still. Enough to say "this is on top of that" without the delay of a full
+/// slide.
+CustomTransitionPage<void> _pushed(Widget child) => CustomTransitionPage<void>(
+      child: child,
+      transitionDuration: KaziMotion.slow,
+      reverseTransitionDuration: KaziMotion.base,
+      transitionsBuilder: (context, animation, _, child) {
+        if (context.reduceMotion) return child;
+        final eased = CurvedAnimation(parent: animation, curve: KaziMotion.enter);
+        return FadeTransition(
+          opacity: eased,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 0.035),
+              end: Offset.zero,
+            ).animate(eased),
+            child: child,
+          ),
+        );
+      },
+    );
+
+/// A tab: a plain cross-fade. Tabs are siblings, so sliding between them would
+/// imply a hierarchy that is not there.
+CustomTransitionPage<void> _tab(Widget child) => CustomTransitionPage<void>(
+      child: child,
+      transitionDuration: KaziMotion.base,
+      reverseTransitionDuration: KaziMotion.base,
+      transitionsBuilder: (context, animation, _, child) => context.reduceMotion
+          ? child
+          : FadeTransition(opacity: animation, child: child),
+    );
 
 /// Bridges the session provider to go_router's refresh mechanism.
 class _SessionListenable extends ChangeNotifier {

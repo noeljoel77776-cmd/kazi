@@ -233,7 +233,10 @@ class _Header extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(tsh(bid.currentAmount), style: sans(19, weight: 800, color: c.brand)),
+            KaziAnimatedAmount(
+              amount: bid.currentAmount,
+              style: sans(19, weight: 800, color: c.brand),
+            ),
             const SizedBox(height: 4),
             // The opening price stays visible once it has moved, so the
             // headline number cannot be mistaken for what was first asked.
@@ -483,8 +486,10 @@ class _WorkerBidStatusState extends ConsumerState<WorkerBidStatus> {
                       style: sans(11.5, weight: 700, color: c.ink3),
                     ),
                     const SizedBox(height: 2),
-                    Text(tsh(bid.currentAmount),
-                        style: display(24, weight: 700, color: c.brand)),
+                    KaziAnimatedAmount(
+                      amount: bid.currentAmount,
+                      style: display(24, weight: 700, color: c.brand),
+                    ),
                   ],
                 ),
               ),

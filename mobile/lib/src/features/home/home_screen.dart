@@ -69,10 +69,13 @@ class HomeScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           SectionHeader(S.activeJobs(lang)),
-                          for (final job in jobs)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: JobCard(job: job),
+                          for (final (i, job) in jobs.indexed)
+                            KaziReveal(
+                              index: i,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: JobCard(job: job),
+                              ),
                             ),
                           const SizedBox(height: 12),
                         ],

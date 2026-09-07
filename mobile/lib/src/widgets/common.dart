@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../core/formatting.dart';
 import '../core/theme.dart';
 
 /// Rounded surface card used for every list row and panel.
@@ -18,7 +20,13 @@ class KaziCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => onTap == null
+      ? _surface(context)
+      // Only a tappable card takes press feedback; a static one dipping under
+      // a finger would promise something it does not do.
+      : _PressDim(onTap: onTap!, child: _surface(context));
+
+  Widget _surface(BuildContext context) {
     final c = context.kazi;
     final radius = BorderRadius.circular(KaziRadius.card);
 
@@ -71,7 +79,11 @@ class Avatar extends StatelessWidget {
       ),
       child: Text(
         initials,
-        style: display(size * 0.33, weight: 800, color: tone ? c.brand : c.ink2),
+        style: display(
+          size * 0.33,
+          weight: 800,
+          color: tone ? c.brand : c.ink2,
+        ),
       ),
     );
   }
@@ -84,7 +96,11 @@ class VerifiedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Icon(Icons.verified_rounded, size: size + 2, color: context.kazi.brand);
+    return Icon(
+      Icons.verified_rounded,
+      size: size + 2,
+      color: context.kazi.brand,
+    );
   }
 }
 
@@ -101,7 +117,10 @@ class StarRow extends StatelessWidget {
       children: [
         Icon(Icons.star_rounded, size: size + 3, color: c.accent),
         const SizedBox(width: 3),
-        Text(rating.toStringAsFixed(2), style: sans(12, weight: 600, color: c.ink2)),
+        Text(
+          rating.toStringAsFixed(2),
+          style: sans(12, weight: 600, color: c.ink2),
+        ),
       ],
     );
   }
@@ -109,7 +128,12 @@ class StarRow extends StatelessWidget {
 
 /// Pill used for statuses and short labels.
 class KaziPill extends StatelessWidget {
-  const KaziPill(this.label, {super.key, this.tone = PillTone.brand, this.icon});
+  const KaziPill(
+    this.label, {
+    super.key,
+    this.tone = PillTone.brand,
+    this.icon,
+  });
 
   final String label;
   final PillTone tone;
@@ -126,11 +150,17 @@ class KaziPill extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 5)],
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: fg),
+            const SizedBox(width: 5),
+          ],
           Text(label, style: sans(11.5, weight: 700, color: fg)),
         ],
       ),
@@ -142,7 +172,12 @@ enum PillTone { brand, accent, success, danger }
 
 /// Selectable choice chip used for filters.
 class KaziChip extends StatelessWidget {
-  const KaziChip({super.key, required this.label, required this.selected, required this.onTap});
+  const KaziChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -157,32 +192,39 @@ class KaziChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
-    return GestureDetector(
-      // Opaque so the padding that lifts the tap target to 46px is tappable
-      // too, not just the pill itself.
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
-        child: Container(
-          height: _height,
-          constraints: const BoxConstraints(minWidth: _minWidth),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            // `surface`, not `surface2`: against the page background the
-            // latter is within a couple of values of it, so an unselected
-            // chip read as a ghost outline instead of a control.
-            color: selected ? c.ink : c.surface,
-            borderRadius: BorderRadius.circular(KaziRadius.pill),
-            border: Border.all(
-              color: selected ? c.ink : c.line,
-              width: selected ? 1 : 1.5,
+    return Semantics(
+      // Colour alone carried the selected state, which a screen reader cannot
+      // see. `selected` makes it announced, and testable.
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        // Opaque so the padding that lifts the tap target to 46px is tappable
+        // too, not just the pill itself.
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
+          child: Container(
+            height: _height,
+            constraints: const BoxConstraints(minWidth: _minWidth),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              // `surface`, not `surface2`: against the page background the
+              // latter is within a couple of values of it, so an unselected
+              // chip read as a ghost outline instead of a control.
+              color: selected ? c.ink : c.surface,
+              borderRadius: BorderRadius.circular(KaziRadius.pill),
+              border: Border.all(
+                color: selected ? c.ink : c.line,
+                width: selected ? 1 : 1.5,
+              ),
             ),
-          ),
-          child: Text(
-            label,
-            style: sans(13.5, weight: 700, color: selected ? c.bg : c.ink2),
+            child: Text(
+              label,
+              style: sans(13.5, weight: 700, color: selected ? c.bg : c.ink2),
+            ),
           ),
         ),
       ),
@@ -204,7 +246,10 @@ class SectionHeader extends StatelessWidget {
         textBaseline: TextBaseline.alphabetic,
         children: [
           Expanded(
-            child: Text(title, style: display(19, weight: 700, color: context.kazi.ink)),
+            child: Text(
+              title,
+              style: display(19, weight: 700, color: context.kazi.ink),
+            ),
           ),
           if (action != null) action!,
         ],
@@ -248,7 +293,12 @@ class ErrorNote extends StatelessWidget {
                 Expanded(
                   child: Text(
                     message,
-                    style: sans(13.5, weight: 600, color: c.danger, height: 1.4),
+                    style: sans(
+                      13.5,
+                      weight: 600,
+                      color: c.danger,
+                      height: 1.4,
+                    ),
                   ),
                 ),
               ],
@@ -290,7 +340,11 @@ class EmptyState extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Text(message, textAlign: TextAlign.center, style: sans(14, weight: 600, color: c.ink2)),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: sans(14, weight: 600, color: c.ink2),
+          ),
           if (action != null) ...[const SizedBox(height: 16), action!],
         ],
       ),
@@ -300,7 +354,12 @@ class EmptyState extends StatelessWidget {
 
 /// Progress bar used for the reputation metrics on a worker profile.
 class MeterRow extends StatelessWidget {
-  const MeterRow({super.key, required this.label, required this.value, this.accent = false});
+  const MeterRow({
+    super.key,
+    required this.label,
+    required this.value,
+    this.accent = false,
+  });
 
   final String label;
   final double value;
@@ -317,7 +376,12 @@ class MeterRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(child: Text(label, style: sans(12.5, weight: 600, color: c.ink2))),
+              Expanded(
+                child: Text(
+                  label,
+                  style: sans(12.5, weight: 600, color: c.ink2),
+                ),
+              ),
               Text('$pct%', style: sans(12.5, weight: 800, color: c.ink)),
             ],
           ),
@@ -337,19 +401,200 @@ class MeterRow extends StatelessWidget {
   }
 }
 
-class LoadingBlock extends StatelessWidget {
+class LoadingBlock extends StatefulWidget {
   const LoadingBlock({super.key, this.height = 120});
   final double height;
 
   @override
+  State<LoadingBlock> createState() => _LoadingBlockState();
+}
+
+/// A block the shape of the content that is coming, with a highlight sweeping
+/// across it.
+///
+/// It replaced a spinner in a box. A spinner says "something is happening
+/// somewhere"; a shimmer the size of the card says "a card goes here", which
+/// makes the wait feel shorter without being any shorter. Falls back to a
+/// still block when the person has asked for reduced motion.
+class _LoadingBlockState extends State<LoadingBlock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1250),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: context.kazi.surface2,
-        borderRadius: BorderRadius.circular(18),
+    final c = context.kazi;
+    final radius = BorderRadius.circular(18);
+
+    if (context.reduceMotion) {
+      return Container(
+        height: widget.height,
+        decoration: BoxDecoration(color: c.surface2, borderRadius: radius),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: radius,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Container(
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            gradient: LinearGradient(
+              // Sweep left to right, twice the width so the band travels
+              // across rather than fading in place.
+              begin: Alignment(-1 + 2 * _c.value * 2 - 1, 0),
+              end: Alignment(2 * _c.value * 2, 0),
+              colors: [c.surface2, c.surface3, c.surface2],
+              stops: const [0.35, 0.5, 0.65],
+            ),
+          ),
+        ),
       ),
-      child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+    );
+  }
+}
+
+/// Scales its child down a touch while a finger is on it.
+///
+/// The InkWell ripple inside the card is a Material idiom that reads oddly on
+/// iOS; this adds the tactile part people expect on a phone, and it works the
+/// same on both platforms. Kept separate from [KaziCard] so any surface can
+/// take the same feedback.
+class _PressDim extends StatefulWidget {
+  const _PressDim({required this.child, required this.onTap});
+  final Widget child;
+  final VoidCallback onTap;
+
+  @override
+  State<_PressDim> createState() => _PressDimState();
+}
+
+class _PressDimState extends State<_PressDim> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.reduceMotion) return widget.child;
+
+    return Listener(
+      // Listener rather than GestureDetector: the card's own InkWell owns the
+      // tap, and a competing recogniser here would win the arena and swallow
+      // it. This only watches the pointer.
+      onPointerDown: (_) => setState(() => _down = true),
+      onPointerUp: (_) => setState(() => _down = false),
+      onPointerCancel: (_) => setState(() => _down = false),
+      child: AnimatedScale(
+        scale: _down ? 0.985 : 1,
+        duration: KaziMotion.fast,
+        curve: KaziMotion.standard,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Fades and lifts its child into place, offset by [index] so a list arrives
+/// as a sequence rather than all at once.
+///
+/// The point is to show order — nearest worker first, newest job first — in the
+/// moment the list appears. The stagger is capped because a long list would
+/// otherwise leave the last rows arriving after the person has started reading.
+class KaziReveal extends StatefulWidget {
+  const KaziReveal({super.key, required this.child, this.index = 0});
+
+  final Widget child;
+  final int index;
+
+  /// Beyond this the delay stops growing.
+  static const maxStaggered = 6;
+
+  @override
+  State<KaziReveal> createState() => _KaziRevealState();
+}
+
+class _KaziRevealState extends State<KaziReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: KaziMotion.base,
+  );
+  Timer? _start;
+
+  @override
+  void initState() {
+    super.initState();
+    final steps = widget.index.clamp(0, KaziReveal.maxStaggered);
+    if (steps == 0) {
+      // The first item has nothing to wait for. Going through a zero-duration
+      // timer would still cost it a frame before the controller starts.
+      _c.forward();
+      return;
+    }
+    _start = Timer(KaziMotion.stagger * steps, () {
+      if (mounted) _c.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _start?.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.reduceMotion) return widget.child;
+
+    final eased = CurvedAnimation(parent: _c, curve: KaziMotion.enter);
+    return FadeTransition(
+      opacity: eased,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.06),
+          end: Offset.zero,
+        ).animate(eased),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// A money figure that counts to its new value instead of snapping to it.
+///
+/// Used for the number under negotiation. When the other side counters, the
+/// figure is the whole point of the screen — watching it travel from the old
+/// price to the new one says who moved and by how much, which a number that
+/// simply changes between two frames does not.
+class KaziAnimatedAmount extends StatelessWidget {
+  const KaziAnimatedAmount({
+    super.key,
+    required this.amount,
+    required this.style,
+  });
+
+  final int amount;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.reduceMotion) return Text(tsh(amount), style: style);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: amount.toDouble(), end: amount.toDouble()),
+      duration: KaziMotion.slow,
+      curve: KaziMotion.standard,
+      builder: (_, value, __) => Text(tsh(value), style: style),
     );
   }
 }
@@ -442,7 +687,11 @@ class SettingsGroup extends StatelessWidget {
             padding: const EdgeInsets.only(left: 4, bottom: 10),
             child: Text(
               title!.toUpperCase(),
-              style: sans(11.5, weight: 800, color: c.ink3).copyWith(letterSpacing: 0.9),
+              style: sans(
+                11.5,
+                weight: 800,
+                color: c.ink3,
+              ).copyWith(letterSpacing: 0.9),
             ),
           ),
         DecoratedBox(

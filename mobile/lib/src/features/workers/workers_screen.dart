@@ -101,7 +101,10 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                         itemCount: rows.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (_, i) => WorkerRow(worker: rows[i]),
+                        itemBuilder: (_, i) => KaziReveal(
+                          index: i,
+                          child: WorkerRow(worker: rows[i]),
+                        ),
                       ),
               ),
             ),

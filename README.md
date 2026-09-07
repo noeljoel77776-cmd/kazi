@@ -130,6 +130,15 @@ review comments. Both degrade to deterministic local rules when the model is
 unreachable, so a customer is never blocked by connectivity. Neither ever makes an
 irreversible decision — a person decides every verification, suspension and refund.
 
+**Motion** — one shared vocabulary (`KaziMotion`) rather than per-screen
+animation: pushed screens rise and fade, sibling tabs cross-fade, lists arrive
+staggered so their order is visible as they appear, loading blocks shimmer at
+the size of the content they stand in for, cards dip under a finger, and a price
+under negotiation counts to its new value so it is clear who moved. Every one of
+them collapses to nothing when the phone asks for reduced motion — checked by
+`test/motion_test.dart`, because an animation that ignores that setting is a
+defect, not a rough edge.
+
 ## What is not built yet
 
 - Real payment provider integrations (the sandbox provider stands in for a licensed
@@ -137,7 +146,15 @@ irreversible decision — a person decides every verification, suspension and re
 - Push, SMS and email delivery — notifications are written to the database and the
   in-app channel is live; the other channels queue rows for a delivery worker
 - Photo and document upload to secure storage (the API takes storage references)
-- Automated tests for the web app (the API and the Flutter app are covered)
+- Automated tests for the web app — a Playwright suite is scaffolded under
+  `web/e2e` and its cascade specs pass, but the signed-out landing route is
+  currently stuck on its loading skeleton (see below), so the flow specs are
+  unfinished
+- The signed-out landing page never leaves its loading skeleton: React mounts,
+  no asset fails and nothing throws, but the session effect never resolves, so
+  a first-time visitor sees three grey bars. Signed-in routes are unaffected,
+  which is why it went unnoticed until a browser test loaded the app with an
+  empty `localStorage`
 
 ---
 

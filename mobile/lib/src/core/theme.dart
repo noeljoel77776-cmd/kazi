@@ -125,6 +125,48 @@ extension KaziTheme on BuildContext {
         ];
 }
 
+/// Shared motion, so the product moves one way.
+///
+/// Durations are short on purpose: this is a utility app used one-handed,
+/// often on a mid-range phone, and motion here is meant to explain what
+/// changed — not to be noticed. Anything above about 300ms starts to feel like
+/// waiting rather than responding.
+class KaziMotion {
+  /// Press feedback and other direct responses to a finger.
+  static const fast = Duration(milliseconds: 120);
+
+  /// The default: a state change the eye should be able to follow.
+  static const base = Duration(milliseconds: 220);
+
+  /// Screen-level changes — a pushed route, a sheet.
+  static const slow = Duration(milliseconds: 300);
+
+  /// Gap between items in a staggered reveal.
+  static const stagger = Duration(milliseconds: 45);
+
+  /// Entering: decelerates into place.
+  static const enter = Curves.easeOutCubic;
+
+  /// Leaving: accelerates away, so it does not hold the screen.
+  static const exit = Curves.easeInCubic;
+
+  /// Both directions, for something that moves and settles.
+  static const standard = Curves.easeInOutCubic;
+}
+
+extension KaziMotionContext on BuildContext {
+  /// True when the person has asked their phone to reduce motion.
+  ///
+  /// Every animation in the app checks this. iOS "Reduce Motion" exists partly
+  /// because movement makes some people ill, so honouring it is not a polish
+  /// item — an animation that ignores it is a defect.
+  bool get reduceMotion => MediaQuery.maybeDisableAnimationsOf(this) ?? false;
+
+  /// A duration that collapses to nothing when motion is reduced, so callers
+  /// can animate unconditionally and still be well behaved.
+  Duration motion(Duration d) => reduceMotion ? Duration.zero : d;
+}
+
 /// Shared corner radii, so the product has one geometry.
 class KaziRadius {
   static const card = 22.0;

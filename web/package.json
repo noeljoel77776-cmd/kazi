@@ -20,6 +20,7 @@
     "zod": "^4.5.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4.1.13",
     "@types/leaflet": "^1.9.20",
     "@types/node": "^24.5.2",
