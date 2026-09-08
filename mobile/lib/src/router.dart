@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'features/account/account_screen.dart';
 import 'features/auth/sign_in_screen.dart';
+import 'features/auth/welcome_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/jobs/job_detail_screen.dart';
 import 'features/jobs/jobs_screen.dart';
@@ -27,14 +28,24 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final session = ref.read(sessionProvider);
       if (session.loading) return null;
+
       final signingIn = state.matchedLocation == '/signin';
       if (!session.signedIn) return signingIn ? null : '/signin';
-      if (signingIn) return '/';
+
+      // Asked once, after the first sign-in, and unskippable — but only for
+      // the two sides of the marketplace. Staff accounts are created by an
+      // administrator and are already answered, so this never traps them.
+      final welcoming = state.matchedLocation == '/welcome';
+      if (session.user?.needsOnboarding ?? false) {
+        return welcoming ? null : '/welcome';
+      }
+      if (welcoming || signingIn) return '/';
       return null;
     },
     refreshListenable: _SessionListenable(ref),
     routes: [
       GoRoute(path: '/signin', pageBuilder: (_, __) => _tab(const SignInScreen())),
+      GoRoute(path: '/welcome', pageBuilder: (_, __) => _tab(const WelcomeScreen())),
       ShellRoute(
         navigatorKey: _shellKey,
         builder: (context, state, child) => AppShell(state: state, child: child),

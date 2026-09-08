@@ -6,6 +6,7 @@ from app.api.v1 import (
     auth,
     geo,
     jobs,
+    platform,
     payments,
     reviews,
     services_router,
@@ -26,3 +27,4 @@ api_router.include_router(reviews.router)
 api_router.include_router(trust.router)
 api_router.include_router(agent.router)
 api_router.include_router(admin.router)
+api_router.include_router(platform.router)

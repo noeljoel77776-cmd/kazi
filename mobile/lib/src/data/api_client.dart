@@ -180,6 +180,10 @@ class ApiClient {
 
   Future<User> me() async => User.fromJson(await _get('/auth/me'));
 
+  /// Records why someone signed up. "hire" or "work".
+  Future<User> chooseIntent(String intent) async =>
+      User.fromJson(await _post('/me/onboarding', {'intent': intent}));
+
   Future<void> logout() async {
     final refresh = await tokens.refresh;
     if (refresh != null) {

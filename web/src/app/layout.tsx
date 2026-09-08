@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Manrope, Outfit } from "next/font/google";
 import { AppChrome } from "@/components/AppChrome";
+import { FeaturesProvider } from "@/lib/features";
 import { SessionProvider } from "@/lib/session";
 import "./globals.css";
 
@@ -40,7 +41,9 @@ export default function RootLayout({
     <html lang="en" data-theme="light">
       <body className={`${outfit.variable} ${manrope.variable}`}>
         <SessionProvider>
-          <AppChrome>{children}</AppChrome>
+          <FeaturesProvider>
+            <AppChrome>{children}</AppChrome>
+          </FeaturesProvider>
         </SessionProvider>
       </body>
     </html>

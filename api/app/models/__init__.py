@@ -89,6 +89,13 @@ class User(Base, TimestampMixin):
     )
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    #: Null until the person says why they are here. The app asks once, after
+    #: the first sign-in, and routes them accordingly. Stored rather than
+    #: inferred so the question survives a reinstall and is never asked twice.
+    onboarded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     #: Set only for staff. A customer signs in with a phone code; an
     #: administrator needs a credential that works from a desk, without waiting
     #: on an SMS to a handset that may not be theirs.

@@ -227,6 +227,13 @@ export const api = {
   disputes: () => request<Record<string, unknown>[]>("/agent/disputes"),
   fraudAlerts: () => request<Record<string, unknown>[]>("/agent/fraud-alerts"),
   analytics: () => request<Record<string, never> & AnalyticsShape>("/admin/analytics"),
+  features: () => request<{ features: Record<string, boolean> }>("/platform/features"),
+  setFeatures: (features: Record<string, boolean>) =>
+    request<{ features: Record<string, boolean> }>("/admin/features", {
+      method: "PUT",
+      body: JSON.stringify({ features }),
+    }),
+
   // --- admin actions
   setRoles: (userId: string, roles: string[]) =>
     patch<User>(`/admin/users/${userId}/roles`, { roles }),

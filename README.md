@@ -122,6 +122,24 @@ Seeded staff sign in at `/signin` → *Staff sign in* with `neema@kazi.co.tz` or
 `asha@kazi.co.tz`, password `kazi-admin-2026`. Development only — the
 production seed must never ship a known credential.
 
+**Choosing a side** — signing in and signing up are the same action, because a
+phone number is the identity, so there is no separate sign-up form. Instead a
+new account is asked once, after its first sign-in, whether it is here to hire
+or to work; choosing to work leads into the worker profile rather than granting
+anything. Only those two are offered. Agent and administrator are granted by an
+administrator and never chosen — a role you can pick for yourself is not a
+permission. The answer is stored on the account, so it survives a reinstall and
+is never asked twice.
+
+**Switching things off** — an administrator can close the website, the app, or
+a single page on either, without a deploy. Two rules make that safe to hand
+someone. It fails open: an unreadable setting, an unknown key or a failed
+request all read as *on*, because a switch that takes the product down when its
+own storage hiccups is worse than no switch. And staff always pass the gate —
+closing the website is precisely the action that would otherwise strand the
+only person who can reopen it, so an agent or administrator still sees the site
+and the switch stays reachable.
+
 **Administering** — the panel does what the endpoints always allowed and no
 screen offered: grant and revoke roles, suspend an account with a recorded
 reason and reinstate it, set the starting price of a service or take it off the
@@ -234,7 +252,7 @@ mobile/
 ```bash
 cd web
 npm run typecheck
-npm run test:e2e                  # 16 Playwright specs in real Chromium
+npm run test:e2e                  # 19 Playwright specs in real Chromium
 ```
 
 Playwright drives the **built** app (`next build && next start`), not `next dev`:
@@ -258,7 +276,7 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 93 unit tests
+.venv/bin/python -m pytest        # 99 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price

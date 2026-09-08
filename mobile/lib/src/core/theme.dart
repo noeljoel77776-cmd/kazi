@@ -71,13 +71,16 @@ class KaziColors extends ThemeExtension<KaziColors> {
     // Surfaces sit clearly above the background: at the previous values a card
     // was almost indistinguishable from the page behind it.
     bg: Color(0xFF081310),
-    surface: Color(0xFF132420),
-    surface2: Color(0xFF1B302A),
-    surface3: Color(0xFF233C35),
+    // Lifted again: at #132420 a card cleared the page behind it by only
+    // 1.17:1, which is why a list of them read as one flat sheet. These sit at
+    // about 1.32:1 — visible as separate objects without turning grey.
+    surface: Color(0xFF1A2E28),
+    surface2: Color(0xFF223A33),
+    surface3: Color(0xFF2B473E),
     ink: Color(0xFFF2F6F4),
     ink2: Color(0xFF9BB0AA),
     ink3: Color(0xFF6E837E),
-    line: Color(0xFF2A4A42),
+    line: Color(0xFF33544A),
     brand: Color(0xFF2FA98F),
     brandInk: Color(0xFF04231D),
     brandSoft: Color(0xFF123A32),

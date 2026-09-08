@@ -4,6 +4,7 @@ the Next.js web app and the Flutter mobile app."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import EmailStr, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -70,6 +71,26 @@ class TokenPair(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+
+
+class FeaturesOut(BaseModel):
+    """Which surfaces and pages are currently open."""
+
+    features: dict[str, bool]
+
+
+class FeaturesUpdate(BaseModel):
+    """One or more switches to throw. Unknown keys are rejected."""
+
+    features: dict[str, bool] = Field(min_length=1)
+
+
+class OnboardingIn(BaseModel):
+    """Why someone is here, answered once after their first sign-in."""
+
+    #: "hire" leaves them a customer; "work" sends them on to build a worker
+    #: profile. Either way the question stops being asked.
+    intent: Literal["hire", "work"]
 
 
 class PasswordSignIn(BaseModel):
@@ -153,6 +174,8 @@ class UserOut(ORM):
     #: The admin list has to show who is suspended, and offer to reinstate them.
     status: AccountStatus
     suspended_reason: str | None = None
+    #: Null while the app still owes them the "why are you here" question.
+    onboarded_at: datetime | None = None
 
 
 class UserUpdate(BaseModel):

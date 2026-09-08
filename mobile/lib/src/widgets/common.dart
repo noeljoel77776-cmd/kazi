@@ -331,21 +331,27 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
+    // A quiet note, not a card. At 48px of vertical padding inside an outlined
+    // box this took more room than the content it stood in for, and an empty
+    // outline reads as a hole in the page rather than an explanation.
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      padding: EdgeInsets.symmetric(
+        vertical: action == null ? 20 : 24,
+        horizontal: 18,
+      ),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: c.line, style: BorderStyle.solid),
+        color: c.surface2,
+        borderRadius: BorderRadius.circular(KaziRadius.field),
       ),
       child: Column(
         children: [
           Text(
             message,
             textAlign: TextAlign.center,
-            style: sans(14, weight: 600, color: c.ink2),
+            style: sans(13.5, weight: 500, color: c.ink2, height: 1.45),
           ),
-          if (action != null) ...[const SizedBox(height: 16), action!],
+          if (action != null) ...[const SizedBox(height: 14), action!],
         ],
       ),
     );

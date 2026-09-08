@@ -6,6 +6,7 @@ import { type ReactNode, useEffect } from "react";
 import { useSession, useT } from "@/lib/session";
 import { C } from "@/lib/copy";
 import { Footer } from "./Footer";
+import { useFeature } from "@/lib/features";
 import { Icon } from "./Icon";
 
 const SUN =
@@ -56,7 +57,7 @@ export function AppChrome({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col bg-bg">
       <TopBar />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 sm:px-6">
-        {children}
+        <FeatureGate pathname={pathname}>{children}</FeatureGate>
       </main>
       {/* The footer sells KAZI to a stranger. Someone already signed in has
           bought it; on their own screens it is noise that pushes the real
@@ -183,5 +184,60 @@ function BottomNav() {
         );
       })}
     </nav>
+  );
+}
+
+/** Which switch, if any, governs a route. */
+const GATED: { prefix: string; key: string }[] = [
+  { prefix: "/workers", key: "web.workers" },
+  { prefix: "/jobs/new", key: "web.post_job" },
+  { prefix: "/jobs", key: "web.jobs" },
+];
+
+/**
+ * Hides a page an administrator has switched off.
+ *
+ * Staff always pass. Turning the web off is precisely the action that would
+ * otherwise strand the only person able to turn it back on, so `/admin` and
+ * `/agent` are never gated and an agent or administrator sees the site as
+ * normal. A kill switch you cannot undo is a trap.
+ */
+function FeatureGate({
+  pathname,
+  children,
+}: {
+  pathname: string;
+  children: ReactNode;
+}) {
+  const { isAgent, isAdmin } = useSession();
+  const webOn = useFeature("web.enabled");
+  const gate = GATED.find((g) => pathname.startsWith(g.prefix));
+  const pageOn = useFeature(gate?.key ?? "web.enabled");
+  const t = useT();
+
+  const staff = isAgent || isAdmin;
+  const blocked = !staff && (!webOn || (gate ? !pageOn : false));
+
+  if (!blocked) return <>{children}</>;
+
+  return (
+    <div className="mx-auto max-w-md py-20 text-center">
+      <h1 className="font-display text-2xl font-bold tracking-[-0.02em]">
+        {webOn
+          ? t(["This page is closed right now", "Ukurasa huu umefungwa kwa sasa"] as const)
+          : t(["KAZI is closed on the web right now", "KAZI imefungwa kwenye tovuti kwa sasa"] as const)}
+      </h1>
+      <p className="mt-3 font-sans text-[14.5px] leading-[1.6] text-ink2">
+        {webOn
+          ? t([
+              "Nothing is wrong with your account. Try again shortly.",
+              "Hakuna tatizo na akaunti yako. Jaribu tena baadaye.",
+            ] as const)
+          : t([
+              "Everything still works in the KAZI app on your phone.",
+              "Kila kitu bado kinafanya kazi kwenye programu ya KAZI kwenye simu yako.",
+            ] as const)}
+      </p>
+    </div>
   );
 }

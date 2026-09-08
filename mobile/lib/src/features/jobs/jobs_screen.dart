@@ -114,7 +114,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
         return RefreshIndicator(
           onRefresh: () async => ref.invalidate(provider),
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
             itemCount: rows.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (_, i) => KaziReveal(
@@ -137,7 +137,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
         ref.invalidate(workerJobsProvider);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
         children: [
           const OfferInbox(),
           SectionHeader(S.openJobs(lang)),

@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select, update
 
@@ -5,10 +7,12 @@ from app.api.serializers import review_out
 from app.core.deps import CurrentUser, DbSession
 from app.models import Address, Notification, PaymentMethod, Review, User
 from app.models.enums import NotificationChannel, NotificationStatus, ReviewStatus
+from app.services import audit
 from app.schemas import (
     AddressIn,
     AddressOut,
     NotificationOut,
+    OnboardingIn,
     PaymentMethodIn,
     PaymentMethodOut,
     ReviewOut,
@@ -105,6 +109,27 @@ async def delete_payment_method(method_id: str, user: CurrentUser, db: DbSession
     await db.delete(method)
     await db.commit()
 
+
+@router.post("/onboarding", response_model=UserOut)
+async def choose_intent(payload: OnboardingIn, user: CurrentUser, db: DbSession) -> User:
+    """
+    Records why someone signed up, and stops the app asking again.
+
+    Choosing to work does not make anyone a worker on its own — they still have
+    to say what they do and where, which is the next screen. This only settles
+    the question so a returning customer is never asked it twice.
+    """
+    user.onboarded_at = datetime.now(UTC)
+    await audit.record(
+        db,
+        actor_id=user.id,
+        action=f"user.onboarding.{payload.intent}",
+        entity_type="user",
+        entity_id=user.id,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return user
 
 # --------------------------------------------------------------------------- notifications
 

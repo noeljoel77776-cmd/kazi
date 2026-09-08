@@ -24,6 +24,7 @@ class User {
     required this.locale,
     required this.phoneVerified,
     required this.initials,
+    this.onboardedAt,
   });
 
   final String id;
@@ -33,6 +34,11 @@ class User {
   final String locale;
   final bool phoneVerified;
   final String initials;
+
+  /// Null until they have said why they are here. The app asks once.
+  final DateTime? onboardedAt;
+
+  bool get needsOnboarding => onboardedAt == null;
 
   bool get isWorker => roles.contains('worker');
   bool get isAgent => roles.contains('agent');
@@ -45,6 +51,9 @@ class User {
         roles: (j['roles'] as List).cast<String>(),
         locale: j['locale'] as String? ?? 'en',
         phoneVerified: j['phone_verified'] as bool? ?? false,
+        onboardedAt: j['onboarded_at'] == null
+            ? null
+            : DateTime.tryParse(j['onboarded_at'] as String),
         initials: j['initials'] as String? ?? '?',
       );
 }

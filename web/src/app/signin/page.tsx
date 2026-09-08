@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Icon, ARROW_LEFT, CHECK, ENVELOPE } from "@/components/Icon";
 import { PrimaryButton, StepBar } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { useFeature } from "@/lib/features";
 import { useSession, useT } from "@/lib/session";
 import { C } from "@/lib/copy";
 
@@ -13,6 +14,7 @@ export default function SignInPage() {
   const { signIn } = useSession();
   const t = useT();
 
+  const passwordSignInOn = useFeature("auth.password");
   const [step, setStep] = useState<"phone" | "code" | "staff">("phone");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -130,7 +132,9 @@ export default function SignInPage() {
 
           {/* Staff work from a desk and should not wait on an SMS to a handset
               that may not be theirs. Kept small and out of the way: almost
-              nobody signing in here is staff. */}
+              nobody signing in here is staff, and an administrator can hide it
+              entirely with the auth.password switch. */}
+          {passwordSignInOn && (
           <button
             onClick={() => {
               setStep("staff");
@@ -140,6 +144,7 @@ export default function SignInPage() {
           >
             {t(["Staff sign in", "Kuingia kwa wafanyakazi"] as const)}
           </button>
+          )}
         </>
       ) : step === "staff" ? (
         <>
