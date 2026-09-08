@@ -3,14 +3,15 @@
 import type {
   Address,
   AssistResult,
+  AuditEntry,
   Bid,
   Job,
-  Offer,
-  Place,
   Notification,
+  Offer,
   Payment,
   PaymentMethod,
   PaymentQuote,
+  Place,
   Review,
   Service,
   Tokens,
@@ -107,6 +108,9 @@ async function request<T>(
 const post = <T,>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
 
+const patch = <T,>(path: string, body?: unknown) =>
+  request<T>(path, { method: "PATCH", body: body ? JSON.stringify(body) : undefined });
+
 export const api = {
   // auth
   startPhone: (phone: string, full_name?: string) =>
@@ -116,6 +120,8 @@ export const api = {
     ),
   verifyPhone: (phone: string, code: string) =>
     post<Tokens>("/auth/phone/verify", { phone, code }),
+  passwordSignIn: (email: string, password: string) =>
+    post<Tokens>("/auth/password", { email, password }),
   logout: () => post<void>("/auth/logout", { refresh_token: tokens.refresh }),
   me: () => request<User>("/auth/me"),
   updateMe: (patch: Partial<Pick<User, "full_name" | "email" | "locale">>) =>
@@ -221,6 +227,27 @@ export const api = {
   disputes: () => request<Record<string, unknown>[]>("/agent/disputes"),
   fraudAlerts: () => request<Record<string, unknown>[]>("/agent/fraud-alerts"),
   analytics: () => request<Record<string, never> & AnalyticsShape>("/admin/analytics"),
+  // --- admin actions
+  setRoles: (userId: string, roles: string[]) =>
+    patch<User>(`/admin/users/${userId}/roles`, { roles }),
+  adminServices: () => request<Service[]>("/admin/services"),
+  updateService: (
+    serviceId: string,
+    changes: { active?: boolean; base_price?: number },
+  ) => {
+    // This endpoint takes its changes as query parameters, not a body.
+    const q = new URLSearchParams();
+    if (changes.active !== undefined) q.set("active", String(changes.active));
+    if (changes.base_price !== undefined) q.set("base_price", String(changes.base_price));
+    return patch<Service>(`/admin/services/${serviceId}?${q}`);
+  },
+  auditLogs: (limit = 60) =>
+    request<AuditEntry[]>(`/admin/audit-logs?limit=${limit}`),
+  suspendUser: (userId: string, reason: string) =>
+    post<{ id: string; status: string }>(`/agent/users/${userId}/suspend`, { reason }),
+  reinstateUser: (userId: string) =>
+    post<{ id: string; status: string }>(`/agent/users/${userId}/reinstate`),
+
   adminUsers: (q?: string) =>
     request<User[]>(`/admin/users${q ? `?q=${encodeURIComponent(q)}` : ""}`),
 };

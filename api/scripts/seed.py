@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
+from app.core.security import hash_secret
 from app.db.session import SessionLocal
 from app.models import (
     Address,
@@ -28,6 +29,10 @@ from app.models.enums import (
     VerificationLevel,
     WorkerAvailability,
 )
+
+#: Development-only staff password. Documented in the README; the production
+#: seed must never ship a known credential.
+STAFF_DEV_PASSWORD = "kazi-admin-2026"
 
 SERVICES = [
     ("gardening", "Gardening", "Bustani", 15000,
@@ -212,6 +217,12 @@ async def seed() -> None:
             phone="+255713000002", full_name="Neema Shirima",
             roles=[Role.ADMIN.value, Role.AGENT.value], phone_verified=True,
         )
+        # Staff sign in from a desk with an email and a password. Development
+        # only — the production seed must not ship a known credential.
+        for staff, address in ((agent, "asha@kazi.co.tz"), (admin, "neema@kazi.co.tz")):
+            staff.email = address
+            staff.password_hash = hash_secret(STAFF_DEV_PASSWORD)
+
         db.add_all([customer, agent, admin])
         await db.flush()
 

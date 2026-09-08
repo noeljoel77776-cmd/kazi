@@ -88,6 +88,18 @@ class User(Base, TimestampMixin):
         enum_col(AccountStatus, "account_status"), default=AccountStatus.ACTIVE
     )
     phone_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    #: Set only for staff. A customer signs in with a phone code; an
+    #: administrator needs a credential that works from a desk, without waiting
+    #: on an SMS to a handset that may not be theirs.
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: Consecutive failed password attempts, reset on success.
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    #: Set when the count crosses the limit. A password is guessable in a way a
+    #: one-time code is not, so this surface needs its own brake.
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     locale: Mapped[str] = mapped_column(String(5), default="en")
     suspended_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 

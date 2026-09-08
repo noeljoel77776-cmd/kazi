@@ -7,16 +7,21 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture(autouse=True)
-async def _dispose_engine():
+async def _fresh_engine():
     """
-    Returns the connection pool after every async test.
+    Gives every async test its own connection pool.
 
-    The engine is module-level and its pooled connections bind to whichever
-    event loop created them; anyio gives each test a fresh loop, so a
-    connection carried over from the previous test fails with "Event loop is
-    closed". Disposing keeps each test on its own loop's connections.
+    The engine is module-level and its pooled connections bind to the event
+    loop that created them; anyio gives each test a fresh loop, so a carried-over
+    connection fails with "Event loop is closed".
+
+    Disposed at setup, not teardown. anyio finalises async fixtures on a
+    different loop from the test body, so any database work in a teardown fails
+    outright — which is why the tests that create accounts clean up inline, and
+    `scripts/purge_test_accounts.py` exists for the runs that do not get that
+    far.
     """
-    yield
     from app.db.session import engine
 
     await engine.dispose()
+    yield

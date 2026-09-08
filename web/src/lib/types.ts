@@ -34,13 +34,16 @@ export interface Tokens {
 
 export interface User {
   id: string;
-  phone: string;
+  /** Null on an account created through Apple or Google that has no number yet. */
+  phone: string | null;
   full_name: string;
   email: string | null;
   roles: string[];
   locale: string;
   phone_verified: boolean;
   initials: string;
+  status: "active" | "suspended" | "deactivated";
+  suspended_reason: string | null;
 }
 
 export interface Address {
@@ -81,6 +84,7 @@ export interface Service {
   name_sw: string;
   icon_path: string;
   base_price: number;
+  active: boolean;
   tasks: ServiceTask[];
 }
 
@@ -265,5 +269,16 @@ export interface Notification {
   body: string;
   data: Record<string, unknown> | null;
   read_at: string | null;
+  created_at: string;
+}
+
+/** One line of the platform's append-only record of who did what. */
+export interface AuditEntry {
+  id: string;
+  actor_id: string | null;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
   created_at: string;
 }

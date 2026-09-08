@@ -110,8 +110,25 @@ map with a radar running out from the pin, the workers found so far, and counter
 many have been reached and how many have answered. When nobody nearby offers that
 service it says so plainly rather than implying a search that cannot succeed.
 
-**Signing in** — a phone number and a 4-digit code, or Apple or Google. The
-social route verifies the provider's identity token against their published
+**Signing in** — a phone number and a 4-digit code, or Apple or Google, or —
+for staff — an email and a password. An administrator works from a desk and
+should not have to wait on an SMS to a handset that may not be theirs, while a
+customer keeps the code, because a password is one more thing to lose. Wrong
+password and unknown address give the same answer, so the endpoint cannot be
+used to discover who holds an account, and ten consecutive failures lock it for
+fifteen minutes — a password is guessable in a way a one-time code is not.
+
+Seeded staff sign in at `/signin` → *Staff sign in* with `neema@kazi.co.tz` or
+`asha@kazi.co.tz`, password `kazi-admin-2026`. Development only — the
+production seed must never ship a known credential.
+
+**Administering** — the panel does what the endpoints always allowed and no
+screen offered: grant and revoke roles, suspend an account with a recorded
+reason and reinstate it, set the starting price of a service or take it off the
+catalogue, and read the append-only record of who did what. Agents still hold
+no administrator rights.
+
+The social route verifies the provider's identity token against their published
 keys (issuer, audience, expiry, signature) before trusting a word of it, then
 either signs in the linked account, links to an existing one when the provider
 vouches for the email, or creates a new one. An *unverified* email never links:
@@ -217,7 +234,7 @@ mobile/
 ```bash
 cd web
 npm run typecheck
-npm run test:e2e                  # 12 Playwright specs in real Chromium
+npm run test:e2e                  # 16 Playwright specs in real Chromium
 ```
 
 Playwright drives the **built** app (`next build && next start`), not `next dev`:
@@ -241,7 +258,7 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 87 unit tests
+.venv/bin/python -m pytest        # 93 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price

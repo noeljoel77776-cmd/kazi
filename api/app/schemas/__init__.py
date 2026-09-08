@@ -5,9 +5,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import EmailStr, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
+    AccountStatus,
     AuthProvider,
     BidStatus,
     OfferStatus,
@@ -71,6 +72,23 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
+class PasswordSignIn(BaseModel):
+    """Email and password. Staff only — a customer signs in with a code."""
+
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class PasswordSet(BaseModel):
+    """Setting or changing your own password."""
+
+    #: Required when one is already set. Absent means "I have none yet".
+    current_password: str | None = Field(default=None, max_length=256)
+    # Long rather than complex: length is what actually resists guessing, and
+    # character rules mostly produce "Password1!".
+    new_password: str = Field(min_length=10, max_length=256)
+
+
 class SocialSignIn(BaseModel):
     """An identity token obtained by the client from Apple or Google."""
 
@@ -132,6 +150,9 @@ class UserOut(ORM):
     locale: str
     phone_verified: bool
     initials: str
+    #: The admin list has to show who is suspended, and offer to reinstate them.
+    status: AccountStatus
+    suspended_reason: str | None = None
 
 
 class UserUpdate(BaseModel):
@@ -159,6 +180,9 @@ class ServiceOut(ORM):
     name_sw: str
     icon_path: str
     base_price: int
+    #: The admin catalogue toggles this, and could not show its current value
+    #: because it was never serialised.
+    active: bool = True
     tasks: list[ServiceTaskOut] = Field(default_factory=list)
 
 

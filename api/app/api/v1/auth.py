@@ -17,6 +17,8 @@ from app.models import OtpCode, RefreshToken, SocialIdentity, User
 from app.models.enums import AccountStatus, Role
 from app.schemas import (
     OtpVerify,
+    PasswordSet,
+    PasswordSignIn,
     PhoneStart,
     PhoneStartResponse,
     RefreshRequest,
@@ -121,6 +123,103 @@ async def verify_phone(payload: OtpVerify, db: DbSession) -> TokenPair:
     await db.commit()
     return pair
 
+
+#: A password can be guessed in a way a one-time code cannot, so this surface
+#: gets its own brake: after this many consecutive failures the account stops
+#: accepting passwords for a while.
+MAX_PASSWORD_ATTEMPTS = 10
+LOCKOUT_MINUTES = 15
+
+
+@router.post("/password", response_model=TokenPair)
+async def password_login(payload: PasswordSignIn, db: DbSession) -> TokenPair:
+    """
+    Signs in with an email and a password.
+
+    For staff. An administrator works from a desk and should not have to wait
+    on an SMS to a handset that may not be theirs, while a customer keeps the
+    phone code — a password is one more thing to lose.
+
+    The same message comes back whether the address is unknown or the password
+    is wrong, so this cannot be used to find out who holds an account.
+    """
+    generic = "That email and password do not match"
+    user = await db.scalar(select(User).where(User.email == payload.email))
+
+    if user is None or not user.password_hash:
+        # Still spend the time hashing: answering instantly for an unknown
+        # address tells an attacker the address is unknown.
+        hash_secret(payload.password)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, generic)
+
+    now = datetime.now(UTC)
+    if user.locked_until and user.locked_until > now:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many attempts. Try again in a few minutes.",
+        )
+
+    if not verify_secret(user.password_hash, payload.password):
+        user.failed_logins += 1
+        if user.failed_logins >= MAX_PASSWORD_ATTEMPTS:
+            user.locked_until = now + timedelta(minutes=LOCKOUT_MINUTES)
+            user.failed_logins = 0
+        await db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, generic)
+
+    if user.status is not AccountStatus.ACTIVE:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is suspended")
+
+    user.failed_logins = 0
+    user.locked_until = None
+
+    pair, refresh = _issue_pair(user)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(refresh),
+            expires_at=now + timedelta(days=settings.refresh_token_days),
+        )
+    )
+    await audit.record(
+        db, actor_id=user.id, action="auth.login.password", entity_type="user",
+        entity_id=user.id,
+    )
+    await db.commit()
+    return pair
+
+
+@router.post("/password/set", status_code=status.HTTP_204_NO_CONTENT)
+async def set_password(
+    payload: PasswordSet, user: CurrentUser, db: DbSession
+) -> None:
+    """
+    Sets or changes your own password.
+
+    Changing one requires the current password, so a borrowed session cannot
+    lock the owner out of their own account.
+    """
+    if user.password_hash:
+        if not payload.current_password or not verify_secret(
+            user.password_hash, payload.current_password
+        ):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "That is not your current password"
+            )
+    if not user.email:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Add an email address before setting a password",
+        )
+
+    user.password_hash = hash_secret(payload.new_password)
+    user.failed_logins = 0
+    user.locked_until = None
+    await audit.record(
+        db, actor_id=user.id, action="auth.password.set", entity_type="user",
+        entity_id=user.id,
+    )
+    await db.commit()
 
 @router.post("/social", response_model=TokenPair)
 async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:

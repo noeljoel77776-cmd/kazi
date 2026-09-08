@@ -13,7 +13,9 @@ export default function SignInPage() {
   const { signIn } = useSession();
   const t = useT();
 
-  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [step, setStep] = useState<"phone" | "code" | "staff">("phone");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -44,6 +46,22 @@ export default function SignInPage() {
       router.replace("/");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not verify the code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signInWithPassword() {
+    setBusy(true);
+    setError(null);
+    try {
+      const pair = await api.passwordSignIn(email, password);
+      await signIn(pair);
+      router.replace("/");
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Could not sign you in",
+      );
     } finally {
       setBusy(false);
     }
@@ -108,6 +126,85 @@ export default function SignInPage() {
             className="mt-6"
           >
             {t(C.sendCode)}
+          </PrimaryButton>
+
+          {/* Staff work from a desk and should not wait on an SMS to a handset
+              that may not be theirs. Kept small and out of the way: almost
+              nobody signing in here is staff. */}
+          <button
+            onClick={() => {
+              setStep("staff");
+              setError(null);
+            }}
+            className="mt-6 font-sans text-[13px] font-bold text-ink3 underline underline-offset-4 hover:text-ink2"
+          >
+            {t(["Staff sign in", "Kuingia kwa wafanyakazi"] as const)}
+          </button>
+        </>
+      ) : step === "staff" ? (
+        <>
+          <button
+            onClick={() => {
+              setStep("phone");
+              setError(null);
+            }}
+            className="mb-2 flex min-h-[44px] items-center gap-2 font-sans text-sm font-bold text-ink2"
+          >
+            <Icon d={ARROW_LEFT} size={18} width={2.4} />
+            {t(C.back)}
+          </button>
+          <h1 className="mb-2 font-display text-[27px] font-bold leading-[1.2] tracking-[-0.02em]">
+            {t(["Staff sign in", "Kuingia kwa wafanyakazi"] as const)}
+          </h1>
+          <p className="mb-6 font-sans text-[14.5px] font-medium leading-[1.6] text-ink2">
+            {t([
+              "For agents and administrators. Everyone else signs in with their phone.",
+              "Kwa mawakala na wasimamizi. Wengine wote wanaingia kwa simu.",
+            ] as const)}
+          </p>
+
+          <label htmlFor="email" className="mb-2 block font-sans text-[13px] font-bold">
+            {t(["Email", "Barua pepe"] as const)}
+          </label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+            placeholder="you@kazi.co.tz"
+            className="min-h-[58px] w-full rounded-[14px] border-[1.5px] border-line bg-surface px-[14px] font-sans text-base font-semibold text-ink shadow-[var(--shadow)] outline-none focus:border-brand"
+          />
+
+          <label
+            htmlFor="password"
+            className="mb-2 mt-4 block font-sans text-[13px] font-bold"
+          >
+            {t(["Password", "Nenosiri"] as const)}
+          </label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && email && password && !busy) {
+                void signInWithPassword();
+              }
+            }}
+            className="min-h-[58px] w-full rounded-[14px] border-[1.5px] border-line bg-surface px-[14px] font-sans text-base font-semibold text-ink shadow-[var(--shadow)] outline-none focus:border-brand"
+          />
+
+          {error && <ErrorNote>{error}</ErrorNote>}
+
+          <PrimaryButton
+            onClick={signInWithPassword}
+            disabled={busy || !email || !password}
+            icon={<Icon d={CHECK} size={19} width={2.5} />}
+            className="mt-6"
+          >
+            {t(["Sign in", "Ingia"] as const)}
           </PrimaryButton>
         </>
       ) : (
