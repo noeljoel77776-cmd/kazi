@@ -211,6 +211,56 @@ class ApiClient {
           .map((e) => Review.fromJson(e as Map<String, dynamic>))
           .toList();
 
+  /// The caller's own worker profile, or null if they have not registered.
+  Future<Worker?> myWorkerProfile() async {
+    final raw = await _send('GET', '/workers/me');
+    return raw == null ? null : Worker.fromJson(raw as Map<String, dynamic>);
+  }
+
+  /// Registers the caller as a worker, or updates the profile they have.
+  ///
+  /// This is the call that grants the worker role, so the session has to be
+  /// restored afterwards or the app keeps treating them as a customer.
+  Future<Worker> saveWorkerProfile({
+    required String headline,
+    String? bio,
+    required double lat,
+    required double lng,
+    required double radiusKm,
+    required List<String> serviceSlugs,
+  }) async =>
+      Worker.fromJson(await _post('/workers/me/profile', {
+        'headline': headline,
+        if (bio != null && bio.isNotEmpty) 'bio': bio,
+        'base_lat': lat,
+        'base_lng': lng,
+        'service_radius_km': radiusKm,
+        'service_slugs': serviceSlugs,
+      }));
+
+  /// One price line: what they charge for a named piece of work.
+  Future<Worker> addPrice({
+    required String serviceSlug,
+    required String label,
+    required int amount,
+    String unit = 'job',
+  }) async =>
+      Worker.fromJson(await _post('/workers/me/prices', {
+        'service_slug': serviceSlug,
+        'label': label,
+        'amount': amount,
+        'unit': unit,
+      }));
+
+  /// Submits documents for an agent to review. Only storage references travel;
+  /// the documents themselves never pass through the client.
+  Future<void> submitVerification({
+    required String level,
+    List<String> documentRefs = const [],
+  }) =>
+      _send('POST', '/workers/me/verification',
+          body: {'level': level, 'document_refs': documentRefs});
+
   Future<void> setAvailability(String availability) =>
       _send('PATCH', '/workers/me/availability', body: {'availability': availability});
 

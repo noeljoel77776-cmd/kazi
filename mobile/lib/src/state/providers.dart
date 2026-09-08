@@ -275,6 +275,15 @@ final myOffersProvider = StreamProvider<List<Offer>>((ref) async* {
   }
 });
 
+/// The caller's own worker profile, or null if they are not a worker yet.
+///
+/// Null is an ordinary answer, not an error: "have you registered to work" is
+/// the question the account screen asks on every load.
+final myWorkerProfileProvider = FutureProvider<Worker?>((ref) {
+  ref.watch(accountKeyProvider);
+  return ref.watch(apiProvider).myWorkerProfile();
+});
+
 /// The worker's own live bids, polled so a counter-offer surfaces without them
 /// hunting for the job again on the open board.
 final myBidsProvider = StreamProvider<List<MyBid>>((ref) async* {

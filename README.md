@@ -110,6 +110,13 @@ map with a radar running out from the pin, the workers found so far, and counter
 many have been reached and how many have answered. When nobody nearby offers that
 service it says so plainly rather than implying a search that cannot succeed.
 
+**Becoming a worker** — anyone signed in can register from Account: pick the
+services they can do, describe themselves, and the phone's own position becomes
+the base they work from with a travel radius. Registering grants the worker role,
+after which the same screen manages availability, price lines and a request to be
+verified. A new worker starts off duty and is dispatched nothing until they say
+they are ready.
+
 **Trust and safety** — four verification levels with an agent review queue, two-way
 reviews across five rating categories, AI-screened review moderation, reporting a person
 from either client, disputes that freeze a job, fraud risk scoring, suspensions, and an
@@ -167,7 +174,8 @@ api/
   alembic/       migrations
   scripts/       seed.py, reset_demo.py, e2e.sh, dispatch_e2e.sh,
                  negotiation_e2e.sh,
-                 bid_search_e2e.sh, negotiation_pending.sh
+                 bid_search_e2e.sh, worker_signup_e2e.sh,
+                 negotiation_pending.sh
   tests/         pytest suite
 web/
   src/app/       routes: /, /signin, /jobs, /jobs/new, /jobs/[id],
@@ -210,11 +218,12 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 58 unit tests
+.venv/bin/python -m pytest        # 70 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price
 ./scripts/bid_search_e2e.sh       # a bid job reaching nearby workers, idempotently
+./scripts/worker_signup_e2e.sh    # a stranger becomes a worker and gets ranked
 ./scripts/negotiation_pending.sh  # fixture: a job left awaiting the worker's reply
 ```
 

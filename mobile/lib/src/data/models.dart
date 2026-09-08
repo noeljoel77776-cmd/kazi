@@ -174,7 +174,16 @@ class Service {
 }
 
 class WorkerSkill {
-  WorkerSkill({required this.nameEn, required this.nameSw, required this.verified});
+  WorkerSkill({
+    required this.slug,
+    required this.nameEn,
+    required this.nameSw,
+    required this.verified,
+  });
+
+  /// The service this skill is for. The API has always sent it; the client
+  /// dropped it, which left no way to price a skill from the app.
+  final String slug;
   final String nameEn;
   final String nameSw;
   final bool verified;
@@ -182,6 +191,7 @@ class WorkerSkill {
   String name(bool swahili) => swahili ? nameSw : nameEn;
 
   factory WorkerSkill.fromJson(Map<String, dynamic> j) => WorkerSkill(
+        slug: j['slug'] as String? ?? '',
         nameEn: j['name_en'] as String,
         nameSw: j['name_sw'] as String,
         verified: j['verified'] as bool? ?? false,

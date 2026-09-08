@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/i18n.dart';
 import '../../core/location.dart';
@@ -148,6 +149,36 @@ class AccountScreen extends ConsumerWidget {
                         const SizedBox(height: 8),
                       ],
                     ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 22),
+
+              // The supply side of the marketplace starts here. Shown to
+              // everyone: a customer today is a plausible worker tomorrow, and
+              // hiding it behind the worker role made it unreachable for
+              // exactly the people who needed it.
+              SettingsGroup(
+                title: const TP('Working', 'Kufanya kazi')(lang),
+                children: [
+                  Consumer(
+                    builder: (_, r, __) {
+                      final me = r.watch(myWorkerProfileProvider).valueOrNull;
+                      return SettingsRow(
+                        icon: Icons.handyman_outlined,
+                        label: me == null
+                            ? const TP('Work on KAZI', 'Fanya kazi KAZI')(lang)
+                            : const TP('Your work profile', 'Wasifu wa kazi')(lang),
+                        value: me == null
+                            ? const TP(
+                                'Offer your skills and get paid',
+                                'Toa ujuzi wako upate malipo',
+                              )(lang)
+                            : me.skills.map((s) => s.name(lang == Lang.sw)).join(' · '),
+                        onTap: () => context.push('/work'),
+                        last: true,
+                      );
+                    },
                   ),
                 ],
               ),

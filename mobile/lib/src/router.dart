@@ -10,6 +10,7 @@ import 'features/jobs/jobs_screen.dart';
 import 'features/jobs/new_job_screen.dart';
 import 'features/shell.dart';
 import 'features/workers/worker_detail_screen.dart';
+import 'features/work/work_screen.dart';
 import 'features/workers/workers_screen.dart';
 import 'core/theme.dart';
 import 'state/providers.dart';
@@ -43,6 +44,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/workers', pageBuilder: (_, __) => _tab(const WorkersScreen())),
           GoRoute(path: '/account', pageBuilder: (_, __) => _tab(const AccountScreen())),
         ],
+      ),
+      GoRoute(
+        path: '/work',
+        parentNavigatorKey: _rootKey,
+        pageBuilder: (_, __) => _pushed(const WorkScreen()),
       ),
       GoRoute(
         path: '/jobs/new',

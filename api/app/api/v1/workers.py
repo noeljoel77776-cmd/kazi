@@ -95,6 +95,19 @@ async def browse_workers(
     return results[:limit]
 
 
+@router.get("/me", response_model=WorkerPublic | None)
+async def my_worker_profile(user: CurrentUser, db: DbSession) -> WorkerPublic | None:
+    """
+    The caller's own worker profile, or null if they have not registered as one.
+
+    Null rather than 404: "are you a worker yet" is the question the account
+    screen asks on every load, and a missing profile is an ordinary answer to
+    it, not an error worth handling separately in each client.
+    """
+    profile = await db.scalar(_loaded().where(WorkerProfile.user_id == user.id))
+    return worker_public(profile) if profile else None
+
+
 @router.get("/{worker_id}", response_model=WorkerPublic)
 async def get_worker(worker_id: str, db: DbSession) -> WorkerPublic:
     worker = await db.scalar(_loaded().where(WorkerProfile.id == worker_id))
@@ -141,6 +154,12 @@ async def upsert_my_profile(
             service_radius_km=payload.service_radius_km,
         )
         db.add(profile)
+        # Populate the collections in memory. They are unset on an object built
+        # in Python, so the skill reconciliation below would lazy-load them —
+        # and a lazy load inside an async request raises MissingGreenlet, which
+        # made registering a brand new worker fail with a 500 every time.
+        profile.skills = []
+        profile.price_items = []
         if not user.has_role(Role.WORKER):
             user.roles = [*user.roles, Role.WORKER.value]
         await db.flush()
@@ -164,7 +183,10 @@ async def upsert_my_profile(
         existing = {s.service_id for s in profile.skills}
         for svc in services:
             if svc.id not in existing:
-                db.add(WorkerSkill(worker_id=profile.id, service_id=svc.id))
+                # Appended through the relationship, not `db.add`: the
+                # collection cascades delete-orphan, so a skill the collection
+                # does not know about is deleted again on flush.
+                profile.skills.append(WorkerSkill(service_id=svc.id))
 
     await db.commit()
     refreshed = await db.scalar(_loaded().where(WorkerProfile.id == profile.id))
@@ -209,9 +231,11 @@ async def add_price_item(payload: PriceItemIn, user: WorkerUser, db: DbSession) 
     svc = await db.scalar(select(Service).where(Service.slug == payload.service_slug))
     if svc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown service")
-    db.add(
+    # Through the relationship, for the same reason as skills: `price_items`
+    # cascades delete-orphan, so a row the loaded collection does not know
+    # about is deleted again on flush and the price silently never appears.
+    profile.price_items.append(
         WorkerPriceItem(
-            worker_id=profile.id,
             service_id=svc.id,
             label=payload.label,
             amount=payload.amount,
