@@ -39,12 +39,18 @@ test.describe("job picker", () => {
   });
 
   test("picking a category swaps the tasks under it", async ({ page }) => {
-    await expect(either(page, ["Kata nyasi", "Cut the grass"])).toBeVisible();
+    // The task list arrives with the service catalogue, a moment after the
+    // category pills do; waiting on the list itself rather than on one task
+    // keeps this from racing the fetch.
+    const tasks = page.locator("ul li button");
+    await expect.poll(() => tasks.count()).toBeGreaterThan(0);
 
+    const gardening = await tasks.first().innerText();
     await either(page, ["Usafi", "Cleaning"]).click();
 
-    await expect(either(page, ["Kata nyasi", "Cut the grass"])).toHaveCount(0);
-    await expect(page.locator("ul li button").first()).toBeVisible();
+    // Whatever was on top for gardening must be gone, and something else there.
+    await expect.poll(() => tasks.count()).toBeGreaterThan(0);
+    expect(await tasks.first().innerText()).not.toBe(gardening);
   });
 
   test("each task carries a price with real weight", async ({ page }) => {

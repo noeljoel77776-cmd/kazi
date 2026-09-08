@@ -14,7 +14,12 @@ type Tab = "active" | "history" | "worker";
 export default function JobsPage() {
   const { lang, isWorker } = useSession();
   const t = useT();
-  const [tab, setTab] = useState<Tab>("active");
+  // Null until they choose, so the default can depend on who they are. A
+  // worker landing on "Active" saw their own *customer* jobs — usually none —
+  // and was told to post one, on the screen they opened to find work.
+  const [chosen, setChosen] = useState<Tab | null>(null);
+  const tab: Tab = chosen ?? (isWorker ? "worker" : "active");
+  const setTab = setChosen;
   const [jobs, setJobs] = useState<Job[]>([]);
   const [openJobs, setOpenJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,15 +30,28 @@ export default function JobsPage() {
     (async () => {
       if (tab === "worker") {
         const [mine, open] = await Promise.all([
-          api.jobs("worker").catch(() => []),
+          // Active only. Unfiltered this returned every job the worker had
+          // ever been assigned, so cancelled and paid work sat on the board
+          // they open to find something to do.
+          api.jobs("worker", true).catch(() => []),
           api.openJobs().catch(() => []),
         ]);
         if (!cancelled) {
           setJobs(mine);
           setOpenJobs(open);
         }
+      } else if (tab === "history") {
+        // Both sides: one account can hire and be hired, and asking only the
+        // customer side left a worker's finished jobs in no tab at all.
+        const [asCustomer, asWorker] = await Promise.all([
+          api.jobs("customer", false).catch(() => []),
+          isWorker ? api.jobs("worker", false).catch(() => []) : Promise.resolve([]),
+        ]);
+        const byId = new Map(asCustomer.map((j) => [j.id, j]));
+        for (const j of asWorker) byId.set(j.id, j);
+        if (!cancelled) setJobs([...byId.values()]);
       } else {
-        const rows = await api.jobs("customer", tab === "active").catch(() => []);
+        const rows = await api.jobs("customer", true).catch(() => []);
         if (!cancelled) setJobs(rows);
       }
       if (!cancelled) setLoading(false);
@@ -41,12 +59,16 @@ export default function JobsPage() {
     return () => {
       cancelled = true;
     };
-  }, [tab]);
+  }, [tab, isWorker]);
 
   const tabs: { id: Tab; label: readonly [string, string] }[] = [
+    // "Find work", not "My work": the tab is mostly the open board, and the
+    // old name described the smaller half of it.
+    ...(isWorker
+      ? ([{ id: "worker" as const, label: ["Find work", "Pata kazi"] as const }])
+      : []),
     { id: "active", label: ["Active", "Zinazoendelea"] },
     { id: "history", label: ["History", "Zilizopita"] },
-    ...(isWorker ? ([{ id: "worker" as const, label: ["My work", "Kazi zangu"] as const }]) : []),
   ];
 
   return (
@@ -105,13 +127,20 @@ export default function JobsPage() {
           {jobs.length === 0 && openJobs.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line p-10 text-center">
               <p className="font-sans text-sm font-semibold text-ink2">
-                {t(["Nothing here yet.", "Bado hakuna kitu."] as const)}
+                {tab === "worker"
+                  ? t([
+                      "No work here right now. Check back shortly.",
+                      "Hakuna kazi kwa sasa. Angalia tena baadaye.",
+                    ] as const)
+                  : t(["Nothing here yet.", "Bado hakuna kitu."] as const)}
               </p>
-              <div className="mx-auto mt-4 max-w-xs">
-                <Link href="/jobs/new" className="no-underline">
-                  <PrimaryButton>{t(["Post a job", "Tuma kazi"] as const)}</PrimaryButton>
-                </Link>
-              </div>
+              {tab !== "worker" && (
+                <div className="mx-auto mt-4 max-w-xs">
+                  <Link href="/jobs/new" className="no-underline">
+                    <PrimaryButton>{t(["Post a job", "Tuma kazi"] as const)}</PrimaryButton>
+                  </Link>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">

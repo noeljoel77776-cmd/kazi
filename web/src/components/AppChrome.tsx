@@ -58,9 +58,14 @@ export function AppChrome({ children }: { children: ReactNode }) {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4 sm:px-6">
         {children}
       </main>
-      <div className="pb-28 md:pb-0">
-        <Footer />
-      </div>
+      {/* The footer sells KAZI to a stranger. Someone already signed in has
+          bought it; on their own screens it is noise that pushes the real
+          content up the page. */}
+      {!user && (
+        <div className="pb-28 md:pb-0">
+          <Footer />
+        </div>
+      )}
       {user && <BottomNav />}
     </div>
   );

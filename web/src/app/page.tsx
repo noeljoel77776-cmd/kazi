@@ -8,6 +8,7 @@ import { Faq } from "@/components/Faq";
 import { JobCard } from "@/components/JobCard";
 import { Partners } from "@/components/Partners";
 import { WorkerCard } from "@/components/WorkerCard";
+import { YourDesk } from "@/components/YourDesk";
 import { api } from "@/lib/api";
 import { C } from "@/lib/copy";
 import { tsh } from "@/lib/domain";
@@ -74,6 +75,8 @@ export default function HomePage() {
           ] as const)}
         </p>
       )}
+
+      <YourDesk />
 
       <Link
         href="/jobs/new"

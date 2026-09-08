@@ -207,7 +207,9 @@ async def seed() -> None:
             roles=[Role.AGENT.value], phone_verified=True,
         )
         admin = User(
-            phone="+255713000002", full_name="Platform Admin",
+            # A person, not a label: the app greets people by their first name,
+            # and "Platform Admin" came out as "Hello, Platform".
+            phone="+255713000002", full_name="Neema Shirima",
             roles=[Role.ADMIN.value, Role.AGENT.value], phone_verified=True,
         )
         db.add_all([customer, agent, admin])
