@@ -159,6 +159,25 @@ class ApiClient {
     return t;
   }
 
+  /// Exchanges an Apple or Google identity token for a KAZI session.
+  ///
+  /// The provider token is verified server-side; nothing about the person is
+  /// taken on the client's word.
+  Future<Tokens> socialSignIn({
+    required String provider,
+    required String idToken,
+    String? fullName,
+  }) async {
+    final res = await _post('/auth/social', {
+      'provider': provider,
+      'id_token': idToken,
+      if (fullName != null && fullName.isNotEmpty) 'full_name': fullName,
+    });
+    final t = Tokens.fromJson(res);
+    await tokens.save(t);
+    return t;
+  }
+
   Future<User> me() async => User.fromJson(await _get('/auth/me'));
 
   Future<void> logout() async {

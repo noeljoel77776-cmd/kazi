@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/i18n.dart';
+import '../../core/social_sign_in.dart';
 import '../../core/theme.dart';
 import '../../data/api_client.dart';
 import '../../state/providers.dart';
@@ -36,6 +37,32 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   String get _normalisedPhone {
     final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     return '+255${digits.replaceFirst(RegExp(r'^(255)?0?'), '')}';
+  }
+
+  /// Runs a provider's flow and exchanges the token it returns for a session.
+  Future<void> _social(String provider) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final result = provider == 'apple'
+          ? await SocialSignIn.apple()
+          : await SocialSignIn.google();
+      await ref.read(sessionProvider.notifier).signInWithProvider(
+            provider: provider,
+            idToken: result.idToken,
+            fullName: result.fullName,
+          );
+    } on SocialSignInCancelled {
+      // Backing out is not an error, and saying so would imply it went wrong.
+    } on SocialSignInFailure catch (e) {
+      setState(() => _error = e.message);
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _sendCode() async {
@@ -201,6 +228,48 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   child: Text(S.back(lang), style: sans(14, weight: 700, color: c.ink2)),
                 ),
 
+              // Offered on the phone step only: part-way through entering a
+              // code is the wrong moment to be shown another way in.
+              if (!_codeStep) ...[
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(child: Divider(color: c.line)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        const TP('or', 'au')(lang),
+                        style: sans(12.5, weight: 600, color: c.ink3),
+                      ),
+                    ),
+                    Expanded(child: Divider(color: c.line)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                if (SocialSignIn.appleAvailable) ...[
+                  _SocialButton(
+                    icon: Icons.apple,
+                    label: const TP('Continue with Apple', 'Endelea na Apple')(lang),
+                    // Apple asks for its button in black on a light background
+                    // and white on a dark one.
+                    background: context.isDark ? Colors.white : Colors.black,
+                    foreground: context.isDark ? Colors.black : Colors.white,
+                    onPressed: _busy ? null : () => _social('apple'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+
+                _SocialButton(
+                  icon: Icons.account_circle_outlined,
+                  label: const TP('Continue with Google', 'Endelea na Google')(lang),
+                  background: c.surface,
+                  foreground: c.ink,
+                  border: c.line,
+                  onPressed: _busy ? null : () => _social('google'),
+                ),
+              ],
+
               const SizedBox(height: 32),
               Text(
                 S.terms(lang),
@@ -235,6 +304,48 @@ class _StepBar extends StatelessWidget {
           ),
         );
       }),
+    );
+  }
+}
+
+/// A full-width provider button.
+///
+/// Apple and Google each publish rules for how their button may look; these
+/// follow the shape and contrast but use system glyphs rather than the
+/// official marks, which have to be added from each provider's brand kit
+/// before the app is submitted.
+class _SocialButton extends StatelessWidget {
+  const _SocialButton({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onPressed,
+    this.border,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final Color? border;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 54,
+      child: FilledButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 21, color: foreground),
+        label: Text(label, style: sans(15.5, weight: 700, color: foreground)),
+        style: FilledButton.styleFrom(
+          backgroundColor: background,
+          disabledBackgroundColor: background.withValues(alpha: 0.5),
+          minimumSize: const Size.fromHeight(54),
+          side: border == null ? null : BorderSide(color: border!, width: 1.5),
+        ),
+      ),
     );
   }
 }

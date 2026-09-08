@@ -58,6 +58,20 @@ class SessionNotifier extends StateNotifier<SessionState> {
     await restore();
   }
 
+  /// Signs in with Apple or Google, then loads the account behind it.
+  Future<void> signInWithProvider({
+    required String provider,
+    required String idToken,
+    String? fullName,
+  }) async {
+    await _api.socialSignIn(
+      provider: provider,
+      idToken: idToken,
+      fullName: fullName,
+    );
+    await restore();
+  }
+
   Future<void> signOut() async {
     await _api.logout();
     state = const SessionState(loading: false);

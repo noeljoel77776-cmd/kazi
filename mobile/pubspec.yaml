@@ -26,6 +26,12 @@ dependencies:
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
 
+  # Sign in with Apple and Google. Each provider hands back an identity token
+  # that the API verifies against the provider's own keys; nothing here is
+  # trusted client-side.
+  sign_in_with_apple: ^6.1.4
+  google_sign_in: ^6.2.2
+
   # Platform
   geolocator: ^13.0.2
   intl: ^0.20.2

@@ -124,6 +124,15 @@ Apple and Google each issue a different client id per platform, so
 one empty disables that provider, and the endpoint says so rather than failing
 obscurely.
 
+The buttons are on the Flutter sign-in screen, offered on the phone step only —
+part-way through entering a code is the wrong moment to show another way in.
+Until the client ids exist, tapping one fails with the provider's own error,
+because Apple and Google will not mint a token for an app they do not know.
+Two things are still owed before release: the official Apple and Google brand
+marks in place of the system glyphs used here, and the platform configuration
+each provider requires (the Sign in with Apple capability, and Google's
+reversed client id as a URL scheme).
+
 **Becoming a worker** — anyone signed in can register from Account: pick the
 services they can do, describe themselves, and the phone's own position becomes
 the base they work from with a travel radius. Registering grants the worker role,
