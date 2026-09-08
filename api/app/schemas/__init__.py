@@ -242,6 +242,11 @@ class WorkerPublic(BaseModel):
     bio: str | None
     verification: VerificationLevel | None
     availability: WorkerAvailability
+    #: Derived, not stored: "active" means available *and* heard from in the
+    #: last few minutes. "on_a_job" says why someone is unavailable, which is
+    #: the difference between "busy" and "not interested".
+    presence: str = "offline"
+    last_seen_at: datetime | None = None
     rating: float
     rating_count: int
     completed_jobs: int

@@ -230,6 +230,7 @@ class Worker {
     required this.bio,
     required this.verification,
     required this.availability,
+    this.presence = 'offline',
     required this.rating,
     required this.ratingCount,
     required this.completedJobs,
@@ -253,6 +254,13 @@ class Worker {
   final String? bio;
   final String? verification;
   final String availability;
+
+  /// Derived server-side: "active" means available *and* heard from in the
+  /// last few minutes, which `availability` alone cannot tell you.
+  final String presence;
+
+  bool get isActiveNow => presence == 'active';
+  bool get isOnAJob => presence == 'on_a_job';
   final double rating;
   final int ratingCount;
   final int completedJobs;
@@ -278,6 +286,7 @@ class Worker {
         bio: j['bio'] as String?,
         verification: j['verification'] as String?,
         availability: j['availability'] as String? ?? 'offline',
+        presence: j['presence'] as String? ?? 'offline',
         rating: _double(j['rating']),
         ratingCount: _int(j['rating_count']),
         completedJobs: _int(j['completed_jobs']),

@@ -44,11 +44,16 @@ class WorkerRow extends ConsumerWidget {
     final lang = ref.watch(langProvider);
     final available = worker.availability == 'available';
 
-    final availability = available
-        ? const TP('Available now', 'Yupo sasa')(lang)
-        : worker.availability == 'busy'
-            ? const TP('On a job', 'Ana kazi')(lang)
-            : const TP('Offline', 'Hayupo')(lang);
+    // Four states, not two. "Active now" is a claim about this moment and is
+    // only made when the worker has actually been heard from; "Available" is
+    // the switch they left on. Saying the first when you mean the second is
+    // how a customer ends up waiting on someone who went home.
+    final availability = switch (worker.presence) {
+      'active' => const TP('Active now', 'Yupo mtandaoni')(lang),
+      'on_a_job' => const TP('On another job', 'Ana kazi nyingine')(lang),
+      'available' => const TP('Available', 'Anapatikana')(lang),
+      _ => const TP('Offline', 'Hayupo')(lang),
+    };
 
     final price = worker.quotedPrice ??
         (worker.priceItems.isNotEmpty ? worker.priceItems.first.amount : null);
@@ -160,7 +165,20 @@ class WorkerRow extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: _Fact(
-                        icon: Icons.check_circle_outline_rounded,
+                        // A live dot for someone actually here, a plain tick
+                        // for a switch left on, a briefcase for busy.
+                        icon: switch (worker.presence) {
+                          'active' => Icons.circle,
+                          'on_a_job' => Icons.work_history_outlined,
+                          'available' => Icons.check_circle_outline_rounded,
+                          _ => Icons.circle_outlined,
+                        },
+                        iconColor: switch (worker.presence) {
+                          'active' => c.success,
+                          'on_a_job' => c.accentInk,
+                          _ => null,
+                        },
+                        iconSize: worker.presence == 'active' ? 9 : null,
                         value: availability,
                         color: available ? c.success : c.ink3,
                       ),
@@ -248,19 +266,27 @@ class WorkerRow extends ConsumerWidget {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact({required this.icon, required this.value, this.color});
+  const _Fact({
+    required this.icon,
+    required this.value,
+    this.color,
+    this.iconColor,
+    this.iconSize,
+  });
 
   final IconData icon;
   final String value;
   final Color? color;
+  final Color? iconColor;
+  final double? iconSize;
 
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
     return Row(
       children: [
-        Icon(icon, size: 16, color: color ?? c.ink2),
-        const SizedBox(width: 7),
+        Icon(icon, size: iconSize ?? 16, color: iconColor ?? color ?? c.ink2),
+        SizedBox(width: iconSize == null ? 7 : 7 + (16 - iconSize!) / 2),
         Expanded(
           child: Text(
             value,

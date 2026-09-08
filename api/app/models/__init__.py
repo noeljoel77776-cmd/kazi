@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import (
     ARRAY,
@@ -297,13 +297,48 @@ class WorkerProfile(Base, TimestampMixin):
         back_populates="worker", cascade="all, delete-orphan", lazy="selectin"
     )
 
+    #: How long a published position is treated as where someone actually is.
+    #: Beyond it the base location is used instead: a fix from last week is not
+    #: evidence of being nearby, and ranking on one puts a worker at the top of
+    #: a list for a place they left days ago.
+    POSITION_FRESH_FOR = timedelta(minutes=20)
+
+    #: How recently someone must have been heard from to read as "active now".
+    #: Shorter than the position window, because presence is a claim about this
+    #: moment while a position only has to be roughly right.
+    ACTIVE_WITHIN = timedelta(minutes=6)
+
+    @property
+    def position_is_live(self) -> bool:
+        if self.current_lat is None or self.location_updated_at is None:
+            return False
+        return datetime.now(UTC) - self.location_updated_at <= self.POSITION_FRESH_FOR
+
     @property
     def lat(self) -> float:
-        return self.current_lat if self.current_lat is not None else self.base_lat
+        return self.current_lat if self.position_is_live else self.base_lat
 
     @property
     def lng(self) -> float:
-        return self.current_lng if self.current_lng is not None else self.base_lng
+        return self.current_lng if self.position_is_live else self.base_lng
+
+    @property
+    def presence(self) -> str:
+        """
+        What to tell a customer about this worker right now.
+
+        `availability` alone is a switch someone flipped, possibly days ago and
+        possibly before closing the app — so "available" on its own cannot mean
+        "here now". Recency is what separates the two.
+        """
+        if self.availability is WorkerAvailability.BUSY:
+            return "on_a_job"
+        if self.availability is not WorkerAvailability.AVAILABLE:
+            return "offline"
+        seen = self.location_updated_at
+        if seen is not None and datetime.now(UTC) - seen <= self.ACTIVE_WITHIN:
+            return "active"
+        return "available"
 
 
 class WorkerSkill(Base):

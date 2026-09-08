@@ -168,7 +168,7 @@ class _KaziMapState extends State<KaziMap> {
                 for (final w in widget.workers)
                   Marker(
                     point: LatLng(w.lat, w.lng),
-                    width: 120,
+                    width: 150,
                     height: 34,
                     child: _PriceChip(
                       worker: w,
@@ -328,6 +328,19 @@ class _PriceChip extends StatelessWidget {
               tsh(worker.quotedPrice ?? 0),
               style: sans(11, weight: 700, color: focused ? Colors.white : c.ink),
             ),
+            // Price alone is half the decision. A rating beside it is what
+            // stops the cheapest pin always looking like the best one.
+            if (worker.ratingCount > 0) ...[
+              const SizedBox(width: 5),
+              Icon(Icons.star_rounded,
+                  size: 11, color: focused ? Colors.white70 : c.accent),
+              const SizedBox(width: 1),
+              Text(
+                worker.rating.toStringAsFixed(1),
+                style: sans(10.5,
+                    weight: 700, color: focused ? Colors.white70 : c.ink2),
+              ),
+            ],
           ],
         ),
       ),

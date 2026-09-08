@@ -34,6 +34,8 @@ def worker_public(
         bio=worker.bio,
         verification=worker.verification,
         availability=worker.availability,
+        presence=worker.presence,
+        last_seen_at=worker.location_updated_at,
         rating=round(worker.rating, 2),
         rating_count=worker.rating_count,
         completed_jobs=worker.completed_jobs,

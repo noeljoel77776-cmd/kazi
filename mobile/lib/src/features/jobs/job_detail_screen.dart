@@ -171,26 +171,65 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
 
           const SizedBox(height: 20),
           KaziCard(
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(S.jobDetails(lang), style: display(16, weight: 700, color: c.ink)),
                 const SizedBox(height: 10),
+                // Plain, not italic: this is the customer's own description of
+                // the work, and italics made it read as an aside rather than
+                // the substance of the card.
                 Text(
-                  '"${job.description}"',
-                  style: sans(14, color: c.ink2, height: 1.6).copyWith(
-                    fontStyle: FontStyle.italic,
-                  ),
+                  job.description,
+                  style: sans(14.5, color: c.ink, height: 1.55),
                 ),
-                const SizedBox(height: 12),
-                _detailRow(S.duration(lang), job.estimatedDuration),
-                _detailRow(
-                  const TP('Budget', 'Bajeti')(lang),
-                  '${tsh(job.budgetMin)}–${amountOnly(job.budgetMax)}',
+                const SizedBox(height: 16),
+
+                // The money is what the reader is deciding on, so it leads and
+                // gets the weight. The old card gave the reference — a lookup
+                // code nobody reads twice — the same size as the budget.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _Fact(
+                        label: job.agreedPrice != null
+                            ? S.agreedPrice(lang)
+                            : const TP('Budget', 'Bajeti')(lang),
+                        value: job.agreedPrice != null
+                            ? tsh(job.agreedPrice!)
+                            : '${tsh(job.budgetMin)}–${amountOnly(job.budgetMax)}',
+                        strong: true,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: _Fact(
+                        label: S.duration(lang),
+                        value: job.estimatedDuration,
+                      ),
+                    ),
+                  ],
                 ),
-                if (job.agreedPrice != null)
-                  _detailRow(S.agreedPrice(lang), tsh(job.agreedPrice!)),
-                _detailRow(const TP('Reference', 'Kumbukumbu')(lang), job.reference),
+
+                const SizedBox(height: 14),
+                Divider(height: 1, color: c.line),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      const TP('Reference', 'Kumbukumbu')(lang),
+                      style: sans(12, weight: 600, color: c.ink3),
+                    ),
+                    const Spacer(),
+                    Text(
+                      job.reference,
+                      style: sans(12.5, weight: 700, color: c.ink3)
+                          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -233,18 +272,6 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     );
   }
 
-  Widget _detailRow(String label, String value) {
-    final c = context.kazi;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: sans(13, weight: 600, color: c.ink3))),
-          Text(value, style: sans(14, weight: 700, color: c.ink)),
-        ],
-      ),
-    );
-  }
 
   // ------------------------------------------------------------------ bidding
 
@@ -1083,6 +1110,38 @@ class _RatingPanelState extends ConsumerState<_RatingPanel> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One labelled number in the job card. Two of these side by side read faster
+/// than four stacked label/value rows, and let the money carry more weight
+/// than the duration beside it.
+class _Fact extends StatelessWidget {
+  const _Fact({required this.label, required this.value, this.strong = false});
+
+  final String label;
+  final String value;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.kazi;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: sans(11.5, weight: 700, color: c.ink3).copyWith(letterSpacing: 0.4),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: strong
+              ? display(19, weight: 700, color: c.ink)
+              : sans(15, weight: 700, color: c.ink),
+        ),
+      ],
     );
   }
 }

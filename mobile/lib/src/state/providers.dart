@@ -314,7 +314,12 @@ final workerLocationPublisherProvider = StreamProvider<DateTime?>((ref) async* {
   while (true) {
     final jobs = ref.read(workerJobsProvider).valueOrNull ?? const <Job>[];
     final onAJob = jobs.any((j) => _travellingStatuses.contains(j.status));
-    if (onAJob) {
+    // Also while simply available: it is what makes "Active now" true rather
+    // than a switch someone left on, and it keeps the position the matching
+    // engine ranks on from going stale.
+    final available =
+        ref.read(myWorkerProfileProvider).valueOrNull?.availability == 'available';
+    if (onAJob || available) {
       final fix = await deviceLocation();
       if (fix != null) {
         try {

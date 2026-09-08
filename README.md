@@ -168,6 +168,15 @@ marks in place of the system glyphs used here, and the platform configuration
 each provider requires (the Sign in with Apple capability, and Google's
 reversed client id as a URL scheme).
 
+**Who is actually there** — a worker's card says one of four things, and only
+one of them is a claim about this moment. "Active now" is shown when they are
+available *and* their app has been heard from in the last few minutes; leaving
+the switch on reads as "Available"; being on someone else's job says so rather
+than just "busy". The same recency governs position: a fix older than twenty
+minutes is discarded in favour of their registered base, because a week-old
+fix would otherwise rank someone top of the list for a place they left days
+ago.
+
 **Becoming a worker** — anyone signed in can register from Account: pick the
 services they can do, describe themselves, and the phone's own position becomes
 the base they work from with a travel radius. Registering grants the worker role,
@@ -276,7 +285,7 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 99 unit tests
+.venv/bin/python -m pytest        # 110 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price
