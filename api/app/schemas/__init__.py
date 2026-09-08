@@ -402,6 +402,12 @@ class JobOut(BaseModel):
     worker: WorkerPublic | None
     bid_count: int
     created_at: datetime
+    #: The other party's number, and only once a worker has been assigned and
+    #: only to the two people on the job. Before that there is nobody to call;
+    #: after it, hiding it would mean neither can say "I'm at the gate". Never
+    #: present on a browsable worker profile.
+    contact_phone: str | None = None
+    contact_name: str | None = None
     events: list[JobEventOut] = Field(default_factory=list)
 
 

@@ -14,7 +14,10 @@ import '../../state/providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/kazi_map.dart';
 import '../../widgets/report_sheet.dart';
+import 'package:url_launcher/url_launcher.dart';
+
 import 'bid_card.dart';
+import 'chat_sheet.dart';
 import 'dispatch_status.dart';
 import 'job_card.dart';
 import 'searching_map.dart';
@@ -67,6 +70,16 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
   void dispose() {
     _poll?.cancel();
     super.dispose();
+  }
+
+  /// Hands the number to the phone's dialler rather than placing the call:
+  /// the person still chooses to press the green button.
+  Future<void> _call(String phone) async {
+    final uri = Uri(scheme: 'tel', path: phone);
+    if (!await launchUrl(uri)) {
+      if (!mounted) return;
+      setState(() => _error = 'Could not open the dialler for $phone');
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -147,7 +160,7 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
           if (_error != null) ErrorNote(_error!),
 
           if (job.status == 'matching' && isCustomer)
-            DispatchStatus(jobId: job.id),
+            DispatchStatus(job: job),
 
           if (job.status == 'bidding' && isCustomer) _bidding(job, lang),
           if (job.status == 'bidding' && !isCustomer) _workerBid(job, lang),
@@ -369,20 +382,50 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
 
   Widget _tracking(Job job, Lang lang, bool isAssignedWorker) {
     final c = context.kazi;
-    final worker = job.worker!;
-    final index = trackedStatuses.indexOf(job.status);
-    final next = _nextAction[job.status];
+
+    // Re-read on a timer while someone is on their way, so the pin actually
+    // moves. The worker's app publishes its position every fifteen seconds;
+    // without this the customer would be looking at wherever they were when
+    // the screen opened.
+    final live = ref.watch(trackedJobProvider(job.id)).valueOrNull;
+    final tracked = live ?? job;
+    final worker = tracked.worker ?? job.worker!;
+    final index = trackedStatuses.indexOf(tracked.status);
+    final next = _nextAction[tracked.status];
+    final onTheWay = tracked.status == 'worker_en_route';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         KaziMap(
-          home: LatLng(job.address.lat, job.address.lng),
+          home: LatLng(tracked.address.lat, tracked.address.lng),
+          workers: [worker],
+          focusedWorkerId: worker.id,
           route: [
             LatLng(worker.lat, worker.lng),
-            LatLng(job.address.lat, job.address.lng),
+            LatLng(tracked.address.lat, tracked.address.lng),
           ],
         ),
+        if (onTheWay) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.near_me_rounded, size: 15, color: c.brand),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  TP(
+                    '${worker.name.split(' ').first} is on the way — this map '
+                        'updates as they move.',
+                    '${worker.name.split(' ').first} yuko njiani — ramani hii '
+                        'inasasishwa anapotembea.',
+                  )(lang),
+                  style: sans(12.5, weight: 600, color: c.ink2, height: 1.4),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 16),
         KaziCard(
           child: Column(
@@ -410,8 +453,13 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
               Row(
                 children: [
                   Expanded(
+                    // Disabled rather than silently inert when there is no
+                    // number yet: a button that looks live and does nothing is
+                    // worse than one that plainly cannot be pressed.
                     child: FilledButton.icon(
-                      onPressed: () {},
+                      onPressed: tracked.contactPhone == null
+                          ? null
+                          : () => _call(tracked.contactPhone!),
                       icon: const Icon(Icons.call_rounded, size: 18),
                       label: Text(S.call(lang)),
                       style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
@@ -420,7 +468,11 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () {},
+                      onPressed: () => showJobChat(
+                        context,
+                        jobId: tracked.id,
+                        withName: tracked.contactName ?? worker.name,
+                      ),
                       icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
                       label: Text(S.chat(lang)),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),

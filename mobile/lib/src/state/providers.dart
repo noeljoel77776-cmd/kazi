@@ -289,6 +289,80 @@ final myOffersProvider = StreamProvider<List<Offer>>((ref) async* {
   }
 });
 
+/// Statuses where a worker is on their way to, or at, a job.
+const _travellingStatuses = {
+  'worker_selected',
+  'worker_en_route',
+  'arrived',
+  'in_progress',
+};
+
+/// Publishes a worker's position while they are on a job.
+///
+/// Nothing sent it before, so the customer's tracking map drew a line from the
+/// worker's registered base that could never move. Only while there is live
+/// work: a marketplace app that reports someone's position all day is a
+/// tracking device, and the battery cost is not repaid by anything.
+final workerLocationPublisherProvider = StreamProvider<DateTime?>((ref) async* {
+  final api = ref.watch(apiProvider);
+  ref.watch(accountKeyProvider);
+  if (!(ref.watch(sessionProvider).user?.isWorker ?? false)) {
+    yield null;
+    return;
+  }
+
+  while (true) {
+    final jobs = ref.read(workerJobsProvider).valueOrNull ?? const <Job>[];
+    final onAJob = jobs.any((j) => _travellingStatuses.contains(j.status));
+    if (onAJob) {
+      final fix = await deviceLocation();
+      if (fix != null) {
+        try {
+          await api.updateLocation(fix.lat, fix.lng);
+          yield DateTime.now();
+        } on ApiException {
+          // A missed position is not worth surfacing; the next one is due in
+          // fifteen seconds.
+        }
+      }
+    }
+    await Future<void>.delayed(const Duration(seconds: 15));
+  }
+});
+
+/// The conversation on a job, polled while it is open.
+///
+/// Polling rather than a socket: the exchange is a handful of short messages
+/// around one appointment, and a connection held open for that costs more than
+/// it saves.
+final jobMessagesProvider =
+    StreamProvider.family<List<JobMessage>, String>((ref, jobId) async* {
+  final api = ref.watch(apiProvider);
+  ref.watch(accountKeyProvider);
+  while (true) {
+    try {
+      yield await api.jobMessages(jobId);
+    } on ApiException {
+      yield const [];
+    }
+    await Future<void>.delayed(const Duration(seconds: 5));
+  }
+});
+
+/// A job re-read on a timer, for the screens that watch someone move.
+final trackedJobProvider = StreamProvider.family<Job?, String>((ref, jobId) async* {
+  final api = ref.watch(apiProvider);
+  ref.watch(accountKeyProvider);
+  while (true) {
+    try {
+      yield await api.job(jobId);
+    } on ApiException {
+      yield null;
+    }
+    await Future<void>.delayed(const Duration(seconds: 10));
+  }
+});
+
 /// The caller's own worker profile, or null if they are not a worker yet.
 ///
 /// Null is an ordinary answer, not an error: "have you registered to work" is

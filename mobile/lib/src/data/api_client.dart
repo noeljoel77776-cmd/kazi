@@ -423,6 +423,16 @@ class ApiClient {
 
   /// Counter a bid. The customer counters the worker's price; the worker comes
   /// back with a revision. Either way the number on the table moves.
+  /// The conversation on a job. Only the customer and the assigned worker can
+  /// read or write it.
+  Future<List<JobMessage>> jobMessages(String jobId) async =>
+      (await _getList('/jobs/$jobId/messages'))
+          .map((e) => JobMessage.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+  Future<JobMessage> sendJobMessage(String jobId, String body) async =>
+      JobMessage.fromJson(await _post('/jobs/$jobId/messages', {'body': body}));
+
   Future<Bid> counterBid(String jobId, String bidId, int amount, String? note) async =>
       Bid.fromJson(await _post('/jobs/$jobId/bids/$bidId/counter', {
         'amount': amount,

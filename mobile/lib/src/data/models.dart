@@ -317,6 +317,8 @@ class Job {
     required this.customerName,
     required this.worker,
     required this.bidCount,
+    this.contactPhone,
+    this.contactName,
   });
 
   final String id;
@@ -336,6 +338,11 @@ class Job {
   final String customerName;
   final Worker? worker;
   final int bidCount;
+
+  /// The other party's number, present only once a worker is assigned and only
+  /// for the two people on the job.
+  final String? contactPhone;
+  final String? contactName;
 
   factory Job.fromJson(Map<String, dynamic> j) => Job(
         id: j['id'] as String,
@@ -357,6 +364,8 @@ class Job {
             ? null
             : Worker.fromJson(j['worker'] as Map<String, dynamic>),
         bidCount: _int(j['bid_count']),
+        contactPhone: j['contact_phone'] as String?,
+        contactName: j['contact_name'] as String?,
       );
 }
 
@@ -402,6 +411,32 @@ class MyBid {
         rounds: _int(j['rounds']),
         status: j['status'] as String? ?? 'submitted',
         yourMove: j['your_move'] as bool? ?? false,
+      );
+}
+
+/// A line of the conversation between the customer and the assigned worker.
+class JobMessage {
+  JobMessage({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.body,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String senderId;
+  final String senderName;
+  final String body;
+  final DateTime createdAt;
+
+  factory JobMessage.fromJson(Map<String, dynamic> j) => JobMessage(
+        id: j['id'] as String,
+        senderId: j['sender_id'] as String,
+        senderName: j['sender_name'] as String? ?? '',
+        body: j['body'] as String? ?? '',
+        createdAt:
+            DateTime.tryParse(j['created_at'] as String? ?? '') ?? DateTime.now(),
       );
 }
 

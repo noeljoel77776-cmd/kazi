@@ -282,7 +282,9 @@ async def create_job(payload: JobCreate, user: CurrentUser, db: DbSession) -> Jo
         db, actor_id=user.id, action="job.create", entity_type="job", entity_id=job.id
     )
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 @router.get("", response_model=list[JobOut])
@@ -356,7 +358,7 @@ async def get_job(job_id: str, user: CurrentUser, db: DbSession) -> JobOut:
         await db.commit()
         job = await _reload_job(db, job.id)
 
-    return job_out(job, include_events=True)
+    return job_out(job, include_events=True, viewer_id=user.id)
 
 
 @router.get("/bids/mine", response_model=list[MyBidOut])
@@ -530,7 +532,9 @@ async def update_status(
         )
 
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 @router.post("/{job_id}/cancel", response_model=JobOut)
@@ -563,7 +567,9 @@ async def cancel_job(job_id: str, payload: CancelIn, user: CurrentUser, db: DbSe
         db, actor_id=user.id, action="job.cancel", entity_type="job", entity_id=job.id
     )
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 # --------------------------------------------------------------------------- bids
@@ -710,7 +716,9 @@ async def accept_bid(job_id: str, bid_id: str, user: CurrentUser, db: DbSession)
         metadata={"bid_id": bid.id, "amount": settled, "rounds": bid.rounds},
     )
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 async def _assign_to(db, job: Job, worker_id: str, user: User) -> WorkerProfile:
@@ -791,7 +799,9 @@ async def assign_worker(job_id: str, worker_id: str, user: CurrentUser, db: DbSe
         data={"job_id": job.id},
     )
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 # --------------------------------------------------------------------------- messages
@@ -928,7 +938,9 @@ async def accept_offer(job_id: str, user: CurrentUser, db: DbSession) -> JobOut:
         metadata={"offer_id": offer.id, "price": offer.quoted_price},
     )
     await db.commit()
-    return job_out(await _reload_job(db, job.id), include_events=True)
+    return job_out(
+        await _reload_job(db, job.id), include_events=True, viewer_id=user.id
+    )
 
 
 @router.post("/{job_id}/offer/decline", response_model=OfferOut | None)

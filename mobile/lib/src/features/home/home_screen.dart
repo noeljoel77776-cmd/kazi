@@ -90,7 +90,10 @@ class HomeScreen extends ConsumerWidget {
                 loading: () => const LoadingBlock(height: 130),
                 error: (e, __) => ErrorNote('$e'),
                 data: (rows) => SizedBox(
-                  height: 132,
+                  // Tall enough for a two-line name *and* a price that wraps:
+                  // "Furniture Assembly" over "kutoka TSh 15,000" is the worst
+                  // case, and at 132 it overflowed by five pixels.
+                  height: 152,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: EdgeInsets.zero,
@@ -231,7 +234,7 @@ class _ServiceTile extends ConsumerWidget {
     final lang = ref.watch(langProvider);
 
     return SizedBox(
-      width: 118,
+      width: 132,
       child: KaziCard(
         onTap: () => context.push('/workers?service=${service.slug}'),
         padding: const EdgeInsets.all(14),
@@ -258,7 +261,9 @@ class _ServiceTile extends ConsumerWidget {
             const SizedBox(height: 3),
             Text(
               '${const TP('from', 'kutoka')(lang)} ${tsh(service.basePrice)}',
-              style: sans(11, weight: 600, color: c.ink3),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: sans(11, weight: 600, color: c.ink3, height: 1.3),
             ),
           ],
         ),

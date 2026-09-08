@@ -28,6 +28,11 @@ class AppShell extends ConsumerWidget {
     final c = context.kazi;
     final lang = ref.watch(langProvider);
 
+    // Watched, not read: the publisher only runs while something is listening,
+    // and the shell is alive for exactly as long as the app is in use. It does
+    // nothing unless this account is a worker with a job in progress.
+    ref.watch(workerLocationPublisherProvider);
+
     return Scaffold(
       body: child,
       bottomNavigationBar: DecoratedBox(

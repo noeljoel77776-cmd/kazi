@@ -177,7 +177,12 @@ class KaziChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.icon,
   });
+
+  /// Optional leading glyph, for a chip that toggles a quality rather than
+  /// picking from a list.
+  final IconData? icon;
 
   final String label;
   final bool selected;
@@ -208,7 +213,10 @@ class KaziChip extends StatelessWidget {
           child: Container(
             height: _height,
             constraints: const BoxConstraints(minWidth: _minWidth),
-            alignment: Alignment.center,
+            // Centred by the Row below rather than by `alignment`: a Container
+            // with an alignment expands to fill whatever it is offered, which
+            // is unbounded in a horizontal rail but the full screen width
+            // inside a Wrap — so every chip became its own full-width row.
             padding: const EdgeInsets.symmetric(horizontal: 16),
             decoration: BoxDecoration(
               // `surface`, not `surface2`: against the page background the
@@ -221,9 +229,19 @@ class KaziChip extends StatelessWidget {
                 width: selected ? 1 : 1.5,
               ),
             ),
-            child: Text(
-              label,
-              style: sans(13.5, weight: 700, color: selected ? c.bg : c.ink2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 15, color: selected ? c.bg : c.ink3),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: sans(13.5, weight: 700, color: selected ? c.bg : c.ink2),
+                ),
+              ],
             ),
           ),
         ),

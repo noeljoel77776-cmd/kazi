@@ -59,7 +59,23 @@ def worker_public(
     )
 
 
-def job_out(job: Job, *, include_events: bool = False) -> JobOut:
+def job_out(job: Job, *, include_events: bool = False, viewer_id: str | None = None) -> JobOut:
+    """
+    `viewer_id` unlocks the counterpart's phone number.
+
+    Left out, nobody's number is included — so a serializer used somewhere new
+    cannot leak a number by forgetting to think about it.
+    """
+    contact_phone: str | None = None
+    contact_name: str | None = None
+    if viewer_id and job.worker is not None:
+        if viewer_id == job.customer_id:
+            contact_phone = job.worker.user.phone
+            contact_name = job.worker.user.full_name
+        elif viewer_id == job.worker.user_id:
+            contact_phone = job.customer.phone
+            contact_name = job.customer.full_name
+
     return JobOut(
         id=job.id,
         reference=job.reference,
@@ -80,6 +96,8 @@ def job_out(job: Job, *, include_events: bool = False) -> JobOut:
         worker=worker_public(job.worker) if job.worker else None,
         bid_count=len(job.bids),
         created_at=job.created_at,
+        contact_phone=contact_phone,
+        contact_name=contact_name,
         events=(
             [
                 JobEventOut.model_validate(e)

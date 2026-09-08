@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/i18n.dart';
-import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../widgets/common.dart';
@@ -36,7 +35,6 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.kazi;
     final lang = ref.watch(langProvider);
     final services = ref.watch(servicesProvider).valueOrNull ?? const <Service>[];
     final workers = ref.watch(
@@ -69,17 +67,19 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                 ],
               ),
             ),
+            // A chip, not a checkbox: it filters the same list as the row
+            // above it, and a square tick beside a row of pills reads as a
+            // different kind of control than it is.
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: _verifiedOnly,
-                    onChanged: (v) => setState(() => _verifiedOnly = v ?? false),
-                    activeColor: c.brand,
-                  ),
-                  Text(S.verifiedOnly(lang), style: sans(13, weight: 600, color: c.ink2)),
-                ],
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: KaziChip(
+                  label: S.verifiedOnly(lang),
+                  icon: Icons.verified_outlined,
+                  selected: _verifiedOnly,
+                  onTap: () => setState(() => _verifiedOnly = !_verifiedOnly),
+                ),
               ),
             ),
             Expanded(
