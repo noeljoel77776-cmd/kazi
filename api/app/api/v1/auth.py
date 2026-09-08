@@ -13,17 +13,18 @@ from app.core.security import (
     new_opaque_token,
     verify_secret,
 )
-from app.models import OtpCode, RefreshToken, User
-from app.models.enums import Role
+from app.models import OtpCode, RefreshToken, SocialIdentity, User
+from app.models.enums import AccountStatus, Role
 from app.schemas import (
     OtpVerify,
     PhoneStart,
     PhoneStartResponse,
     RefreshRequest,
+    SocialSignIn,
     TokenPair,
     UserOut,
 )
-from app.services import audit
+from app.services import audit, social_auth
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -120,6 +121,86 @@ async def verify_phone(payload: OtpVerify, db: DbSession) -> TokenPair:
     await db.commit()
     return pair
 
+
+@router.post("/social", response_model=TokenPair)
+async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:
+    """
+    Signs in with Apple or Google.
+
+    The client runs the provider's own flow and sends the resulting identity
+    token; everything here hangs off verifying it. Three ways this resolves:
+
+    * the provider account is already linked — sign that user in;
+    * it is not, but the provider vouches for an email we already hold — link
+      it to that account, which is what stops one person ending up with two;
+    * otherwise create an account. It has no phone number yet, and the app
+      asks for one at the point a job actually needs someone reachable.
+
+    An *unverified* email never links: anyone can put an address in a token
+    they mint, and linking on it would be account takeover.
+    """
+    try:
+        profile = social_auth.verify(payload.provider, payload.id_token)
+    except social_auth.SocialAuthError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+
+    identity = await db.scalar(
+        select(SocialIdentity).where(
+            SocialIdentity.provider == profile.provider,
+            SocialIdentity.subject == profile.subject,
+        )
+    )
+
+    if identity is not None:
+        user = await db.get(User, identity.user_id)
+        if user is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "That account no longer exists")
+        if profile.email and identity.email != profile.email:
+            identity.email = profile.email
+    else:
+        user = None
+        if profile.email_verified:
+            user = await db.scalar(select(User).where(User.email == profile.email))
+
+        if user is None:
+            user = User(
+                email=profile.email if profile.email_verified else None,
+                full_name=profile.full_name or payload.full_name or "KAZI user",
+                roles=[Role.CUSTOMER.value],
+            )
+            db.add(user)
+            await db.flush()
+        elif payload.full_name and user.full_name == "KAZI user":
+            user.full_name = payload.full_name
+
+        identity = SocialIdentity(
+            user_id=user.id,
+            provider=profile.provider,
+            subject=profile.subject,
+            email=profile.email,
+        )
+        db.add(identity)
+
+    if user.status is not AccountStatus.ACTIVE:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is suspended")
+
+    pair, refresh = _issue_pair(user)
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(refresh),
+            expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
+        )
+    )
+    await audit.record(
+        db,
+        actor_id=user.id,
+        action=f"auth.login.{profile.provider.value}",
+        entity_type="user",
+        entity_id=user.id,
+    )
+    await db.commit()
+    return pair
 
 @router.post("/refresh", response_model=TokenPair)
 async def refresh_tokens(payload: RefreshRequest, db: DbSession) -> TokenPair:

@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     sms_provider: str = "console"
 
+    # Client ids accepted for social sign-in, comma separated. Apple and Google
+    # issue a different id per platform, so an app, an Android build and the
+    # web are three audiences for the same person. Empty disables that provider.
+    google_client_ids: str = ""
+    apple_client_ids: str = ""
+
     # Commission the platform takes from every completed job.
     platform_fee_rate: float = 0.08
     currency: str = "TZS"

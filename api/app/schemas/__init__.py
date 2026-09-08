@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
+    AuthProvider,
     BidStatus,
     OfferStatus,
     DisputeStatus,
@@ -70,6 +71,16 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
+class SocialSignIn(BaseModel):
+    """An identity token obtained by the client from Apple or Google."""
+
+    provider: AuthProvider
+    id_token: str = Field(min_length=16, max_length=8192)
+    #: Apple sends the name once, beside the token rather than inside it, so
+    #: the client has to pass it on that first authorisation or it is lost.
+    full_name: str | None = Field(default=None, max_length=160)
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
 
@@ -112,7 +123,9 @@ class AddressOut(ORM):
 
 class UserOut(ORM):
     id: str
-    phone: str
+    #: Null for an account created through Apple or Google that has not added
+    #: a number yet. Clients use its absence to prompt for one.
+    phone: str | None
     full_name: str
     email: str | None
     roles: list[str]

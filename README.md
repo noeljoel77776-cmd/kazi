@@ -110,6 +110,20 @@ map with a radar running out from the pin, the workers found so far, and counter
 many have been reached and how many have answered. When nobody nearby offers that
 service it says so plainly rather than implying a search that cannot succeed.
 
+**Signing in** — a phone number and a 4-digit code, or Apple or Google. The
+social route verifies the provider's identity token against their published
+keys (issuer, audience, expiry, signature) before trusting a word of it, then
+either signs in the linked account, links to an existing one when the provider
+vouches for the email, or creates a new one. An *unverified* email never links:
+anyone can put an address in a token they mint. A social account has no phone
+number until it needs one, so `users.phone` is nullable and the app asks at the
+point someone has to be reachable.
+
+Apple and Google each issue a different client id per platform, so
+`GOOGLE_CLIENT_IDS` and `APPLE_CLIENT_IDS` take comma-separated lists. Leaving
+one empty disables that provider, and the endpoint says so rather than failing
+obscurely.
+
 **Becoming a worker** — anyone signed in can register from Account: pick the
 services they can do, describe themselves, and the phone's own position becomes
 the base they work from with a travel radius. Registering grants the worker role,
@@ -218,7 +232,7 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 70 unit tests
+.venv/bin/python -m pytest        # 87 unit tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price

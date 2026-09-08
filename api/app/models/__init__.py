@@ -23,6 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
 from app.models.enums import (
+    AuthProvider,
     AccountStatus,
     BidStatus,
     ComplaintStatus,
@@ -74,7 +75,12 @@ class User(Base, TimestampMixin):
     __tablename__ = "users"
 
     id: Mapped[str] = pk()
-    phone: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    #: Nullable since Apple and Google sign-in create an account before a
+    #: number is known. Still the identity for phone sign-in, and still
+    #: required before someone can be contacted about a job.
+    phone: Mapped[str | None] = mapped_column(
+        String(24), unique=True, index=True, nullable=True
+    )
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     full_name: Mapped[str] = mapped_column(String(160))
     roles: Mapped[list[str]] = mapped_column(ARRAY(String(16)), default=lambda: [Role.CUSTOMER.value])
@@ -102,6 +108,31 @@ class User(Base, TimestampMixin):
 
     def has_role(self, role: Role) -> bool:
         return role.value in (self.roles or [])
+
+
+class SocialIdentity(Base):
+    """
+    An Apple or Google account that may sign in as this user.
+
+    Separate from `users` because one person can attach both, and because the
+    provider's subject is the only stable key — an Apple user can hide their
+    email, and a Google user can change theirs.
+    """
+
+    __tablename__ = "social_identities"
+    __table_args__ = (UniqueConstraint("provider", "subject", name="uq_social_provider_subject"),)
+
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[AuthProvider] = mapped_column(enum_col(AuthProvider, "auth_provider"))
+    #: The provider's `sub` claim. Stable for the life of the account.
+    subject: Mapped[str] = mapped_column(String(255), index=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    user: Mapped[User] = relationship()
 
 
 class RefreshToken(Base):

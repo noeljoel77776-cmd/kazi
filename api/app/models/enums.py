@@ -155,6 +155,13 @@ class ReviewStatus(StrEnum):
     HIDDEN = "hidden"
 
 
+class AuthProvider(StrEnum):
+    """Third-party identity providers a person may sign in with."""
+
+    APPLE = "apple"
+    GOOGLE = "google"
+
+
 class NotificationChannel(StrEnum):
     PUSH = "push"
     SMS = "sms"
