@@ -35,9 +35,21 @@ dependencies:
   # Opening the dialler for a tel: link.
   url_launcher: ^6.3.1
 
+  # Taking or choosing a photo: job photos, identity documents, a profile
+  # picture. The camera matters more than the gallery here — most of these are
+  # of something in front of the person at the time.
+  image_picker: ^1.1.2
+
   # Platform
   geolocator: ^13.0.2
   intl: ^0.20.2
+  web_socket_channel: ^3.0.3
+
+  # Phone push through Firebase Cloud Messaging — Android directly, iPhone via
+  # APNs. Configured from dart defines; without them push stays off.
+  firebase_core: ^4.15.0
+  firebase_messaging: ^16.7.0
+  flutter_local_notifications: ^22.3.2
 
 dev_dependencies:
   flutter_test:

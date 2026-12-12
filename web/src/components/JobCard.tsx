@@ -24,11 +24,11 @@ export function JobCard({ job, lang }: { job: Job; lang: string }) {
   }[tone];
 
   return (
-    <Link href={`/jobs/${job.id}`} className="no-underline">
-      <Card className="p-4 transition-colors hover:border-brand">
+    <Link href={`/jobs/${job.id}`} className="block no-underline hover:no-underline">
+      <Card className="kz-lift p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-sans text-[15px] font-bold text-ink">{job.task}</p>
+            <p className="font-sans text-[16px] font-bold tracking-[-0.01em] text-ink">{job.task}</p>
             <p className="mt-1 font-sans text-[12.5px] font-semibold text-ink2">
               {serviceName(job.service, lang)} · {job.address.line1}
             </p>
@@ -39,11 +39,11 @@ export function JobCard({ job, lang }: { job: Job; lang: string }) {
             {t(STATUS_LABEL[job.status])}
           </span>
         </div>
-        <div className="mt-3 flex items-baseline justify-between">
+        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-3">
           <span className="font-sans text-[12px] font-semibold text-ink3">
             {job.reference}
           </span>
-          <span className="font-sans text-[15px] font-extrabold text-ink">
+          <span className="font-display text-[17px] font-bold tracking-[-0.02em] text-ink">
             {job.agreed_price
               ? tsh(job.agreed_price)
               : `${tsh(job.budget_min)}–${job.budget_max.toLocaleString("en-US")}`}

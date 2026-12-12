@@ -15,6 +15,7 @@ trap, not a control.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -74,6 +75,21 @@ async def load(db: AsyncSession) -> Features:
     return Features(values)
 
 
+#: (read at, switches) — so a gate on every request is not a query on every
+#: request. A switch thrown in another process is seen within this many seconds.
+_CACHE_SECONDS = 5.0
+_cached: tuple[float, Features] | None = None
+
+
+async def current(db: AsyncSession) -> Features:
+    """`load`, remembered for a few seconds."""
+    global _cached
+    now = time.monotonic()
+    if _cached is None or now - _cached[0] > _CACHE_SECONDS:
+        _cached = (now, await load(db))
+    return _cached[1]
+
+
 async def set_many(db: AsyncSession, changes: dict[str, bool]) -> Features:
     """
     Applies a set of changes, ignoring keys this server does not define.
@@ -98,4 +114,6 @@ async def set_many(db: AsyncSession, changes: dict[str, bool]) -> Features:
 
     values = dict(DEFAULTS)
     values.update({k: v for k, v in current.items() if k in DEFAULTS})
+    global _cached
+    _cached = None  # this process sees its own change at once
     return Features(values)

@@ -1,22 +1,30 @@
+import '../../core/lifecycle.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../core/formatting.dart';
 import '../../core/i18n.dart';
+import '../../core/location.dart';
 import '../../core/theme.dart';
 import '../../data/api_client.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/kazi_map.dart';
+import '../../widgets/mobile_money.dart';
 import '../../widgets/report_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'bid_card.dart';
+import 'cancel_sheet.dart';
+import 'navigate_sheet.dart';
+import 'sos_sheet.dart';
 import 'chat_sheet.dart';
 import 'dispatch_status.dart';
 import 'job_card.dart';
@@ -58,6 +66,8 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     super.initState();
     // A live job changes on the worker's device, so poll while it is running.
     _poll = Timer.periodic(const Duration(seconds: 8), (_) {
+      // Hidden, or the live socket is up and will say when it changes.
+      if (!appForeground.value || realtimeLive.value) return;
       final job = ref.read(jobProvider(widget.jobId)).valueOrNull;
       if (job != null && _liveStatuses.contains(job.status)) {
         ref.invalidate(jobProvider(widget.jobId));
@@ -78,7 +88,12 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     final uri = Uri(scheme: 'tel', path: phone);
     if (!await launchUrl(uri)) {
       if (!mounted) return;
-      setState(() => _error = 'Could not open the dialler for $phone');
+      setState(
+        () => _error = TP(
+          'Could not open the dialler for $phone',
+          'Imeshindwa kufungua simu kupiga $phone',
+        )(ref.read(langProvider)),
+      );
     }
   }
 
@@ -104,18 +119,66 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     final lang = ref.watch(langProvider);
     final async = ref.watch(jobProvider(widget.jobId));
 
+    // A new offer on the customer's own job announces itself: a tap and a
+    // line saying who and how much, the moment it lands.
+    ref.listen(bidsProvider(widget.jobId), (before, next) {
+      final job = ref.read(jobProvider(widget.jobId)).valueOrNull;
+      final me = ref.read(sessionProvider).user?.id;
+      if (job == null || job.customerId != me || before?.valueOrNull == null) {
+        return;
+      }
+      final known = before!.valueOrNull!.map((b) => b.id).toSet();
+      final fresh = (next.valueOrNull ?? const <Bid>[]).where(
+        (b) => !known.contains(b.id),
+      );
+      for (final b in fresh) {
+        HapticFeedback.mediumImpact();
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              TP(
+                'New offer from ${b.workerName.split(' ').first}: ${tsh(b.amount)}',
+                'Bei mpya kutoka kwa ${b.workerName.split(' ').first}: ${tsh(b.amount)}',
+              )(lang),
+            ),
+          ),
+        );
+      }
+    });
+
     return Scaffold(
       appBar: AppBar(
         title: Text(async.valueOrNull?.task ?? ''),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/jobs'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/jobs'),
         ),
+        actions: [
+          // While someone is on their way or working: one tap from help.
+          if (async.valueOrNull case final j?
+              when const {
+                    'worker_selected',
+                    'worker_en_route',
+                    'arrived',
+                    'in_progress',
+                  }.contains(j.status) &&
+                  (j.customerId == ref.watch(sessionProvider).user?.id ||
+                      j.worker?.userId == ref.watch(sessionProvider).user?.id))
+            SosButton(jobId: j.id),
+        ],
       ),
       body: SafeArea(
         child: async.when(
-          loading: () => const Padding(padding: EdgeInsets.all(20), child: LoadingBlock()),
-          error: (e, __) => Padding(padding: const EdgeInsets.all(20), child: ErrorNote('$e')),
+          loading: () =>
+              const Padding(padding: EdgeInsets.all(20), child: LoadingBlock()),
+          error: (e, __) => e is ApiException && e.statusCode == 403
+              ? const _NotAvailable()
+              : Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: ErrorNote('$e'),
+                ),
           data: (job) => _body(job, lang),
         ),
       ),
@@ -129,14 +192,22 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     final isAssignedWorker = job.worker?.userId == user?.id;
     // Whoever the other side is: the worker for a customer, and vice versa.
     final counterpartId = isCustomer ? job.worker?.userId : job.customerId;
-    final counterpartName = (isCustomer
-            ? (job.worker?.name ?? '')
-            : job.customerName)
-        .split(' ')
-        .first;
-    final display_ = statusDisplay(job.status, lang);
+    final counterpartName =
+        (isCustomer ? (job.worker?.name ?? '') : job.customerName)
+            .split(' ')
+            .first;
+    final negotiating =
+        (ref.watch(bidsProvider(job.id)).valueOrNull ?? const <Bid>[]).any(
+          (b) => b.workerUserId == user?.id && b.open,
+        );
+    final display_ = job.late
+        ? (
+            label: const TP('Running late', 'Amechelewa')(lang),
+            tone: PillTone.danger,
+          )
+        : statusDisplay(job.status, lang, asWorker: isAssignedWorker);
 
-    return RefreshIndicator(
+    return RefreshIndicator.adaptive(
       onRefresh: () async {
         ref.invalidate(jobProvider(widget.jobId));
         ref.invalidate(bidsProvider(widget.jobId));
@@ -159,15 +230,28 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
 
           if (_error != null) ErrorNote(_error!),
 
-          if (job.status == 'matching' && isCustomer)
-            DispatchStatus(job: job),
+          if (job.status == 'matching' && isCustomer) DispatchStatus(job: job),
 
           if (job.status == 'bidding' && isCustomer) _bidding(job, lang),
-          if (job.status == 'bidding' && !isCustomer) _workerBid(job, lang),
+          // Once they have a price on the table the negotiation is their next
+          // move, so it leads; before that, they read the job first.
+          if (job.status == 'bidding' && !isCustomer && negotiating) ...[
+            _workerBid(job, lang),
+            const SizedBox(height: 16),
+          ],
           if (trackedStatuses.contains(job.status) && job.worker != null)
             _tracking(job, lang, isAssignedWorker),
-          if (job.status == 'payment_pending' && isCustomer) _payment(job, lang),
-          if (job.status == 'paid') _rating(job, lang, isCustomer),
+          if (job.status == 'payment_pending' && isCustomer)
+            _payment(job, lang),
+          // Rating opens as soon as the work is done, not only after paying:
+          // the customer is still looking at the result, which is when they
+          // know how it went.
+          if ({'payment_pending', 'paid'}.contains(job.status) &&
+              job.worker != null &&
+              (isCustomer || isAssignedWorker)) ...[
+            const SizedBox(height: 16),
+            _rating(job, lang, isCustomer),
+          ],
 
           const SizedBox(height: 20),
           KaziCard(
@@ -175,7 +259,10 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(S.jobDetails(lang), style: display(16, weight: 700, color: c.ink)),
+                Text(
+                  S.jobDetails(lang),
+                  style: display(16, weight: 700, color: c.ink),
+                ),
                 const SizedBox(height: 10),
                 // Plain, not italic: this is the customer's own description of
                 // the work, and italics made it read as an aside rather than
@@ -184,6 +271,10 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                   job.description,
                   style: sans(14.5, color: c.ink, height: 1.55),
                 ),
+                if (job.photos.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  _JobPhotos(job.photos),
+                ],
                 const SizedBox(height: 16),
 
                 // The money is what the reader is deciding on, so it leads and
@@ -225,8 +316,9 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                     const Spacer(),
                     Text(
                       job.reference,
-                      style: sans(12.5, weight: 700, color: c.ink3)
-                          .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                      style: sans(12.5, weight: 700, color: c.ink3).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -234,17 +326,51 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             ),
           ),
 
-          if (isCustomer &&
-              {'bidding', 'matching', 'worker_selected'}.contains(job.status)) ...[
+          // A worker deciding whether to bid reads the job first, then sees
+          // where it is, and only then names a price.
+          if (job.status == 'bidding' && !isCustomer && !negotiating) ...[
+            const SizedBox(height: 16),
+            _JobLocation(job: job),
+            const SizedBox(height: 16),
+            _workerBid(job, lang),
+          ],
+
+          if (job.status == 'cancelled' && job.cancelReason != null) ...[
+            const SizedBox(height: 12),
+            _CancelledNote(job: job, isCustomer: isCustomer, lang: lang),
+          ],
+
+          // Either side can call it off before work starts — with a reason
+          // from the list, which the other person is shown.
+          if ((isCustomer &&
+                  {
+                    'requested',
+                    'bidding',
+                    'matching',
+                    'worker_selected',
+                    'worker_en_route',
+                    'arrived',
+                  }.contains(job.status)) ||
+              (isAssignedWorker &&
+                  {
+                    'worker_selected',
+                    'worker_en_route',
+                    'arrived',
+                  }.contains(job.status))) ...[
             const SizedBox(height: 12),
             OutlinedButton(
+              key: const Key('cancel-job'),
               onPressed: _busy
                   ? null
-                  : () => _run(() async {
-                        await ref
-                            .read(apiProvider)
-                            .cancelJob(job.id, 'Cancelled by the customer');
-                      }),
+                  : () async {
+                      final done = await showCancelSheet(context, ref, job.id);
+                      if (done) {
+                        ref
+                          ..invalidate(jobProvider(job.id))
+                          ..invalidate(activeJobsProvider)
+                          ..invalidate(workerJobsProvider);
+                      }
+                    },
               style: OutlinedButton.styleFrom(foregroundColor: c.danger),
               child: Text(S.cancelJob(lang)),
             ),
@@ -260,6 +386,7 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                 subjectId: counterpartId,
                 subjectName: counterpartName,
                 jobId: job.id,
+                aboutCustomer: !isCustomer,
               ),
               child: Text(
                 TP('Report $counterpartName', 'Ripoti $counterpartName')(lang),
@@ -271,7 +398,6 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
       ),
     );
   }
-
 
   // ------------------------------------------------------------------ bidding
 
@@ -307,27 +433,31 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
           data: (rows) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SectionHeader(
-                rows.isEmpty
-                    ? S.waitingForBids(lang)
-                    : '${rows.length} ${const TP('bids received', 'bei zimefika')(lang)}',
-              ),
+              // With no bids the line under the map already says so; an empty
+              // heading here just stacked onto the next one.
+              if (rows.isNotEmpty)
+                SectionHeader(
+                  '${rows.length} ${rows.length == 1 ? const TP('bid received', 'bei imefika')(lang) : const TP('bids received', 'bei zimefika')(lang)}',
+                ),
               for (final b in rows)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: BidCard(
                     bid: b,
                     busy: _busy,
-                    onAccept: () => _run(
-                      () async => ref.read(apiProvider).acceptBid(job.id, b.id),
-                    ),
+                    onAccept: () => _run(() async {
+                      await ref.read(apiProvider).acceptBid(job.id, b.id);
+                      // Hired: the decision of the whole screen just landed.
+                      HapticFeedback.mediumImpact();
+                    }),
                     onCounter: (amount, note) => _run(
                       () async => ref
                           .read(apiProvider)
                           .counterBid(job.id, b.id, amount, note),
                     ),
                     onDecline: () => _run(
-                      () async => ref.read(apiProvider).withdrawBid(job.id, b.id),
+                      () async =>
+                          ref.read(apiProvider).withdrawBid(job.id, b.id),
                     ),
                   ),
                 ),
@@ -358,7 +488,8 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                           busy: _busy,
                           onFocus: () => setState(() => _focusedWorker = w.id),
                           onHire: () => _run(
-                            () async => ref.read(apiProvider).assign(job.id, w.id),
+                            () async =>
+                                ref.read(apiProvider).assign(job.id, w.id),
                           ),
                         ),
                       ),
@@ -383,7 +514,9 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
         job: job,
         busy: _busy,
         onSubmit: (amount, duration, message) => _run(
-          () async => ref.read(apiProvider).submitBid(
+          () async => ref
+              .read(apiProvider)
+              .submitBid(
                 job.id,
                 amount: amount,
                 duration: duration,
@@ -397,11 +530,20 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
       bid: bid,
       busy: _busy,
       onRevise: (amount, note) => _run(
-        () async => ref.read(apiProvider).counterBid(job.id, bid.id, amount, note),
+        () async =>
+            ref.read(apiProvider).counterBid(job.id, bid.id, amount, note),
       ),
-      onWithdraw: () => _run(
-        () async => ref.read(apiProvider).withdrawBid(job.id, bid.id),
-      ),
+      onWithdraw: () =>
+          _run(() async => ref.read(apiProvider).withdrawBid(job.id, bid.id)),
+      onAccept: () => _run(() async {
+        await ref.read(apiProvider).acceptBid(job.id, bid.id);
+        // Booked: the board, their bids and their own status all change.
+        ref
+          ..invalidate(workerJobsProvider)
+          ..invalidate(myBidsProvider)
+          ..invalidate(openJobsProvider)
+          ..invalidate(myWorkerProfileProvider);
+      }),
     );
   }
 
@@ -420,6 +562,12 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
     final index = trackedStatuses.indexOf(tracked.status);
     final next = _nextAction[tracked.status];
     final onTheWay = tracked.status == 'worker_en_route';
+    final me = ref.watch(sessionProvider).user?.id;
+    final unread =
+        (ref.watch(unreadMessagesProvider(job.id)).valueOrNull ??
+                const <JobMessage>[])
+            .where((m) => m.senderId != me && m.readAt == null)
+            .length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -427,12 +575,64 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
         KaziMap(
           home: LatLng(tracked.address.lat, tracked.address.lng),
           workers: [worker],
+          // The worker's own position needs no tag; for the customer, the
+          // tag says who is coming rather than a price already agreed.
+          workersAsDots: isAssignedWorker,
+          tagWithName: true,
           focusedWorkerId: worker.id,
           route: [
             LatLng(worker.lat, worker.lng),
             LatLng(tracked.address.lat, tracked.address.lng),
           ],
         ),
+        // Running late: said plainly, with what happens next, to both sides.
+        if (tracked.late && tracked.arriveBy != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('late-notice'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: c.dangerSoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded, size: 18, color: c.danger),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isAssignedWorker
+                        ? TP(
+                            "You're past your arrive-by time (${timeOfDay(tracked.arriveBy!.toLocal())}). Get there soon or message the customer — if you don't arrive, the job goes to another worker.",
+                            'Umepita muda wa kufika (${timeOfDay(tracked.arriveBy!.toLocal())}). Fika haraka au mwandikie mteja — usipofika, kazi itapewa mfanyakazi mwingine.',
+                          )(lang)
+                        : TP(
+                            '${worker.name.split(' ').first} was due at ${timeOfDay(tracked.arriveBy!.toLocal())}. If they still don\'t arrive soon, we\'ll automatically find another worker nearby.',
+                            '${worker.name.split(' ').first} alitakiwa kufika ${timeOfDay(tracked.arriveBy!.toLocal())}. Asipofika hivi karibuni, tutatafuta mfanyakazi mwingine wa karibu.',
+                          )(lang),
+                    style: sans(13, weight: 600, color: c.ink, height: 1.45),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else if (tracked.arriveBy != null && !onTheWay) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.schedule_rounded, size: 15, color: c.brand),
+              const SizedBox(width: 7),
+              Text(
+                TP(
+                  'Arrives by ${timeOfDay(tracked.arriveBy!.toLocal())}',
+                  'Atafika kabla ya ${timeOfDay(tracked.arriveBy!.toLocal())}',
+                )(lang),
+                style: sans(12.5, weight: 700, color: c.ink2),
+              ),
+            ],
+          ),
+        ],
         if (onTheWay) ...[
           const SizedBox(height: 10),
           Row(
@@ -459,16 +659,42 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
             children: [
               Row(
                 children: [
-                  Avatar(worker.initials, tone: true, size: 54),
+                  // The other side of the job: the worker sees who they are
+                  // going to, the customer sees who is coming. Showing the
+                  // worker their own card offered to call themselves.
+                  if (isAssignedWorker)
+                    Avatar(
+                      _initialsOf(tracked.contactName ?? job.customerName),
+                      tone: true,
+                      size: 54,
+                    )
+                  else
+                    Avatar(
+                      worker.initials,
+                      imageUrl: worker.avatarUrl == null
+                          ? null
+                          : ref.read(apiProvider).mediaUrl(worker.avatarUrl!),
+                      tone: true,
+                      size: 54,
+                    ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(worker.name, style: sans(16, weight: 700, color: c.ink)),
+                        Text(
+                          isAssignedWorker
+                              ? (tracked.contactName ?? job.customerName)
+                              : worker.name,
+                          style: sans(16, weight: 700, color: c.ink),
+                        ),
                         const SizedBox(height: 3),
                         Text(
-                          '${worker.headline} · ★ ${worker.rating.toStringAsFixed(2)}',
+                          isAssignedWorker
+                              ? '${const TP('Customer', 'Mteja')(lang)} · ${tracked.address.line1}'
+                              : '${worker.headline} · ★ ${worker.rating.toStringAsFixed(2)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: sans(12.5, weight: 600, color: c.ink2),
                         ),
                       ],
@@ -489,20 +715,40 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                           : () => _call(tracked.contactPhone!),
                       icon: const Icon(Icons.call_rounded, size: 18),
                       label: Text(S.call(lang)),
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
+                      key: const Key('job-chat'),
                       onPressed: () => showJobChat(
                         context,
                         jobId: tracked.id,
-                        withName: tracked.contactName ?? worker.name,
+                        withName:
+                            tracked.contactName ??
+                            (isAssignedWorker ? job.customerName : worker.name),
+                        phone: tracked.contactPhone,
+                        status: tracked.status,
+                        task: tracked.task,
+                        asWorker: isAssignedWorker,
                       ),
-                      icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                      // A count of what they have not read yet, so a message
+                      // never waits unseen behind a closed chat.
+                      icon: Badge(
+                        isLabelVisible: unread > 0,
+                        label: Text('$unread'),
+                        child: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 18,
+                        ),
+                      ),
                       label: Text(S.chat(lang)),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                      ),
                     ),
                   ),
                 ],
@@ -520,16 +766,73 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
                 FilledButton(
                   onPressed: _busy
                       ? null
-                      : () => _run(
-                            () async =>
-                                ref.read(apiProvider).setStatus(job.id, next.$1),
-                          ),
+                      : () => _run(() async {
+                          // Arriving and starting happen at the job: the
+                          // phone says where it is and the server checks.
+                          Coords? here;
+                          if (const {
+                            'arrived',
+                            'in_progress',
+                          }.contains(next.$1)) {
+                            final fix = await preciseFix();
+                            here = fix.coords;
+                            if (here == null) {
+                              throw ApiException(
+                                0,
+                                const TP(
+                                  'Turn on location so KAZI can confirm you are at the job.',
+                                  'Washa eneo ili KAZI ithibitishe uko kwenye kazi.',
+                                )(lang),
+                              );
+                            }
+                          }
+                          await ref
+                              .read(apiProvider)
+                              .setStatus(
+                                job.id,
+                                next.$1,
+                                lat: here?.lat,
+                                lng: here?.lng,
+                              );
+                          HapticFeedback.mediumImpact();
+                          // Starting the trip is starting to drive: the
+                          // customer has just been told, so open the way.
+                          if (next.$1 == 'worker_en_route' && mounted) {
+                            await showNavigateSheet(
+                              context,
+                              tracked.address,
+                              lang,
+                            );
+                          }
+                        }),
                   style: FilledButton.styleFrom(
                     backgroundColor: c.ink,
                     foregroundColor: c.bg,
                     minimumSize: const Size.fromHeight(52),
                   ),
                   child: Text(next.$2(lang)),
+                ),
+              ],
+              if (isAssignedWorker &&
+                  const {
+                    'worker_selected',
+                    'worker_en_route',
+                  }.contains(tracked.status)) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('job-directions'),
+                  onPressed: () =>
+                      showNavigateSheet(context, tracked.address, lang),
+                  icon: const Icon(Icons.near_me_rounded, size: 20),
+                  label: Text(
+                    const TP(
+                      'Navigate or get a ride',
+                      'Elekezwa au pata usafiri',
+                    )(lang),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                  ),
                 ),
               ],
             ],
@@ -542,12 +845,16 @@ class _JobDetailScreenState extends ConsumerState<JobDetailScreen> {
   // ------------------------------------------------------------------ payment
 
   Widget _payment(Job job, Lang lang) => _PaymentPanel(
-        job: job,
-        onPaid: () {
-          ref.invalidate(jobProvider(job.id));
-          ref.invalidate(activeJobsProvider);
-        },
-      );
+    job: job,
+    onPaid: () {
+      ref.invalidate(jobProvider(job.id));
+      ref.invalidate(activeJobsProvider);
+      // What they owe and what they have spent changed with this payment.
+      ref
+        ..invalidate(spendingProvider)
+        ..invalidate(jobHistoryProvider);
+    },
+  );
 
   Widget _rating(Job job, Lang lang, bool isCustomer) =>
       _RatingPanel(job: job, isCustomer: isCustomer);
@@ -646,7 +953,13 @@ class _MatchCard extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Avatar(worker.initials, tone: focused || best),
+              Avatar(
+                worker.initials,
+                imageUrl: worker.avatarUrl == null
+                    ? null
+                    : ref.read(apiProvider).mediaUrl(worker.avatarUrl!),
+                tone: focused || best,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -691,7 +1004,10 @@ class _MatchCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              Text(tsh(worker.quotedPrice ?? 0), style: sans(15, weight: 800, color: c.ink)),
+              Text(
+                tsh(worker.quotedPrice ?? 0),
+                style: sans(15, weight: 800, color: c.ink),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -713,7 +1029,10 @@ class _MatchCard extends ConsumerWidget {
                 // read as a caption rather than something to tap.
                 child: Row(
                   children: [
-                    Text(S.profile(lang), style: sans(14, weight: 700, color: c.ink2)),
+                    Text(
+                      S.profile(lang),
+                      style: sans(14, weight: 700, color: c.ink2),
+                    ),
                     Icon(Icons.chevron_right_rounded, size: 18, color: c.ink3),
                   ],
                 ),
@@ -752,7 +1071,11 @@ class _MatchCard extends ConsumerWidget {
 }
 
 class _BidForm extends ConsumerStatefulWidget {
-  const _BidForm({required this.job, required this.busy, required this.onSubmit});
+  const _BidForm({
+    required this.job,
+    required this.busy,
+    required this.onSubmit,
+  });
 
   final Job job;
   final bool busy;
@@ -764,7 +1087,9 @@ class _BidForm extends ConsumerStatefulWidget {
 
 class _BidFormState extends ConsumerState<_BidForm> {
   late final _amount = TextEditingController(text: '${widget.job.budgetMin}');
-  late final _duration = TextEditingController(text: widget.job.estimatedDuration);
+  late final _duration = TextEditingController(
+    text: widget.job.estimatedDuration,
+  );
   final _message = TextEditingController();
 
   @override
@@ -791,18 +1116,44 @@ class _BidFormState extends ConsumerState<_BidForm> {
           TextField(
             controller: _amount,
             keyboardType: TextInputType.number,
-            style: sans(15, color: c.ink),
+            style: sans(15, weight: 700, color: c.ink),
+            decoration: InputDecoration(
+              prefixText: 'TSh  ',
+              prefixStyle: sans(15, weight: 700, color: c.ink3),
+              helperText: TP(
+                'Their budget: ${tsh(widget.job.budgetMin)}–${amountOnly(widget.job.budgetMax)}',
+                'Bajeti yao: ${tsh(widget.job.budgetMin)}–${amountOnly(widget.job.budgetMax)}',
+              )(lang),
+            ),
           ),
           const SizedBox(height: 12),
           Text(S.duration(lang), style: sans(13, weight: 700, color: c.ink)),
           const SizedBox(height: 8),
-          TextField(controller: _duration, style: sans(15, color: c.ink)),
+          TextField(
+            controller: _duration,
+            style: sans(15, color: c.ink),
+          ),
           const SizedBox(height: 12),
+          // Labelled like the fields above, and saying it is required: the
+          // button stayed grey with no hint of what it was waiting for.
+          Text(
+            const TP('Message to the customer', 'Ujumbe kwa mteja')(lang),
+            style: sans(13, weight: 700, color: c.ink),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _message,
             maxLines: 3,
             style: sans(15, color: c.ink, height: 1.5),
-            decoration: InputDecoration(hintText: S.bidMessage(lang)),
+            decoration: InputDecoration(
+              hintText: S.bidMessage(lang),
+              helperText: _message.text.trim().isEmpty
+                  ? const TP(
+                      'Required — say how you would do it.',
+                      'Lazima — eleza utakavyofanya.',
+                    )(lang)
+                  : null,
+            ),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 14),
@@ -810,10 +1161,10 @@ class _BidFormState extends ConsumerState<_BidForm> {
             onPressed: widget.busy || _message.text.trim().isEmpty
                 ? null
                 : () => widget.onSubmit(
-                      int.tryParse(_amount.text) ?? 0,
-                      _duration.text.trim(),
-                      _message.text.trim(),
-                    ),
+                    int.tryParse(_amount.text) ?? 0,
+                    _duration.text.trim(),
+                    _message.text.trim(),
+                  ),
             child: Text(S.submitBid(lang)),
           ),
         ],
@@ -842,14 +1193,14 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
     final lang = ref.watch(langProvider);
     final methods = ref.watch(paymentMethodsProvider);
 
-    final amount = widget.job.agreedPrice ?? widget.job.budgetMax;
-    final fee = platformFee(amount);
-    final total = amount + fee;
+    // The server's figures: the fee is zero for a customer on KAZI Plus.
+    final quote = ref.watch(paymentQuoteProvider(widget.job.id)).valueOrNull;
+    final amount = quote?.amount ?? widget.job.agreedPrice ?? widget.job.budgetMax;
+    final fee = quote?.platformFee ?? platformFee(amount);
+    final total = quote?.total ?? amount + fee;
 
-    _methodId ??= methods.valueOrNull
-        ?.where((m) => m.isDefault)
-        .firstOrNull
-        ?.id ??
+    _methodId ??=
+        methods.valueOrNull?.where((m) => m.isDefault).firstOrNull?.id ??
         methods.valueOrNull?.firstOrNull?.id;
 
     return KaziCard(
@@ -859,23 +1210,63 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
           Text(S.payTitle(lang), style: display(17, weight: 700, color: c.ink)),
           const SizedBox(height: 14),
           _line(S.jobPrice(lang), tsh(amount)),
-          _line(S.platformFeeLabel(lang), tsh(fee)),
+          _line(
+            quote?.plan != null
+                ? '${S.platformFeeLabel(lang)} · ${quote!.plan}'
+                : S.platformFeeLabel(lang),
+            fee == 0 ? const TP('Free', 'Bure')(lang) : tsh(fee),
+          ),
           const Divider(height: 24),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Expanded(child: Text(S.total(lang), style: sans(15, weight: 700, color: c.ink))),
-              Text(tsh(total), style: display(25, weight: 800, color: c.brand, height: 1)),
+              Expanded(
+                child: Text(
+                  S.total(lang),
+                  style: sans(15, weight: 700, color: c.ink),
+                ),
+              ),
+              Text(
+                tsh(total),
+                style: display(25, weight: 800, color: c.brand, height: 1),
+              ),
             ],
           ),
           const SizedBox(height: 20),
-          Text(S.paymentMethod(lang), style: sans(14, weight: 700, color: c.ink)),
+          Text(
+            S.paymentMethod(lang),
+            style: sans(14, weight: 700, color: c.ink),
+          ),
           const SizedBox(height: 10),
           methods.when(
             loading: () => const LoadingBlock(height: 60),
             error: (e, __) => ErrorNote('$e'),
             data: (rows) => rows.isEmpty
-                ? ErrorNote(S.noPaymentMethod(lang))
+                // Not a dead end: the number can be added right here.
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        S.noPaymentMethod(lang),
+                        style: sans(
+                          13.5,
+                          color: context.kazi.ink2,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: const Key('pay-add-momo'),
+                        onPressed: () => showAddMobileMoney(context),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(
+                          const TP('Add mobile money', 'Ongeza pesa ya simu')(
+                            lang,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
                 : Column(
                     children: [
                       for (final m in rows)
@@ -889,13 +1280,25 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
                               children: [
                                 Expanded(
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Text(m.label, style: sans(14, weight: 700, color: c.ink)),
+                                      Text(
+                                        m.label,
+                                        style: sans(
+                                          14,
+                                          weight: 700,
+                                          color: c.ink,
+                                        ),
+                                      ),
                                       const SizedBox(height: 2),
                                       Text(
                                         m.maskedRef,
-                                        style: sans(11.5, weight: 600, color: c.ink3),
+                                        style: sans(
+                                          11.5,
+                                          weight: 600,
+                                          color: c.ink3,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -928,7 +1331,14 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
                           .read(apiProvider)
                           .pay(widget.job.id, _methodId!);
                       if (payment.status == 'failed') {
-                        setState(() => _error = payment.failureReason ?? 'Payment declined');
+                        setState(
+                          () => _error =
+                              payment.failureReason ??
+                              const TP(
+                                'Payment declined',
+                                'Malipo yamekataliwa',
+                              )(ref.read(langProvider)),
+                        );
                         return;
                       }
                       widget.onPaid();
@@ -938,7 +1348,9 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
                       if (mounted) setState(() => _busy = false);
                     }
                   },
-            child: Text(_busy ? S.processing(lang) : '${S.pay(lang)} ${tsh(total)}'),
+            child: Text(
+              _busy ? S.processing(lang) : '${S.pay(lang)} ${tsh(total)}',
+            ),
           ),
           const SizedBox(height: 10),
           Text(
@@ -957,7 +1369,9 @@ class _PaymentPanelState extends ConsumerState<_PaymentPanel> {
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: sans(13.5, weight: 600, color: c.ink2))),
+          Expanded(
+            child: Text(label, style: sans(13.5, weight: 600, color: c.ink2)),
+          ),
           Text(value, style: sans(14, weight: 700, color: c.ink)),
         ],
       ),
@@ -1001,6 +1415,36 @@ class _RatingPanelState extends ConsumerState<_RatingPanel> {
     final c = context.kazi;
     final lang = ref.watch(langProvider);
 
+    // Already rated: their stars, not a form the server would refuse.
+    final given = widget.job.myRating;
+    if (given != null && !_done) {
+      final subject = widget.isCustomer
+          ? widget.job.worker?.name ?? ''
+          : widget.job.customerName;
+      return KaziCard(
+        key: const Key('rated'),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                TP(
+                  'You rated ${subject.split(' ').first}',
+                  'Ulimpa ${subject.split(' ').first}',
+                )(lang),
+                style: sans(14.5, weight: 700, color: c.ink),
+              ),
+            ),
+            for (var n = 1; n <= 5; n++)
+              Icon(
+                n <= given ? Icons.star_rounded : Icons.star_outline_rounded,
+                size: 20,
+                color: c.accent,
+              ),
+          ],
+        ),
+      );
+    }
+
     if (_done) {
       return Container(
         padding: const EdgeInsets.all(16),
@@ -1009,7 +1453,10 @@ class _RatingPanelState extends ConsumerState<_RatingPanel> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: c.success),
         ),
-        child: Text(S.reviewPublished(lang), style: sans(14, weight: 700, color: c.success)),
+        child: Text(
+          S.reviewPublished(lang),
+          style: sans(14, weight: 700, color: c.success),
+        ),
       );
     }
 
@@ -1056,7 +1503,10 @@ class _RatingPanelState extends ConsumerState<_RatingPanel> {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(label(lang), style: sans(13.5, weight: 600, color: c.ink)),
+                        child: Text(
+                          label(lang),
+                          style: sans(13.5, weight: 600, color: c.ink),
+                        ),
                       ),
                       for (var n = 1; n <= 5; n++)
                         GestureDetector(
@@ -1100,6 +1550,7 @@ class _RatingPanelState extends ConsumerState<_RatingPanel> {
                           'comment': _comment.text.trim(),
                       });
                       setState(() => _done = true);
+                      ref.invalidate(jobProvider(widget.job.id));
                     } on ApiException catch (e) {
                       setState(() => _error = e.message);
                     } finally {
@@ -1132,16 +1583,301 @@ class _Fact extends StatelessWidget {
       children: [
         Text(
           label,
-          style: sans(11.5, weight: 700, color: c.ink3).copyWith(letterSpacing: 0.4),
+          style: sans(
+            11.5,
+            weight: 700,
+            color: c.ink3,
+          ).copyWith(letterSpacing: 0.4),
         ),
         const SizedBox(height: 4),
-        Text(
-          value,
-          style: strong
-              ? display(19, weight: 700, color: c.ink)
-              : sans(15, weight: 700, color: c.ink),
+        // One line, shrinking if it must: a range broken after its dash
+        // ("TSh 20,000–" / "35,000") reads as two numbers.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: strong
+                ? display(19, weight: 700, color: c.ink)
+                : sans(15, weight: 700, color: c.ink),
+          ),
         ),
       ],
+    );
+  }
+}
+
+/// The photos the customer attached, shown to everyone who can see the job.
+///
+/// A worker deciding whether to bid needs to look at the leak before quoting
+/// for it, so these are not held back for the assigned worker. Tapping one
+/// opens it full-screen: a thumbnail is not enough to judge a job by.
+class _JobPhotos extends ConsumerWidget {
+  const _JobPhotos(this.photos);
+
+  final List<Media> photos;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.kazi;
+    final lang = ref.watch(langProvider);
+    final api = ref.watch(apiProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          S.photosLabel(lang).toUpperCase(),
+          style: sans(10.5, weight: 800, color: c.ink3, height: 1.2),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 100,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: photos.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) {
+              final url = api.mediaUrl(photos[i].url);
+              return GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => _PhotoViewer(url),
+                    fullscreenDialog: true,
+                  ),
+                ),
+                child: Container(
+                  width: 100,
+                  height: 100,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: c.surface2,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: c.line),
+                  ),
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Icon(Icons.broken_image_outlined, color: c.ink3),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One photo, full screen, pinch to zoom.
+class _PhotoViewer extends StatelessWidget {
+  const _PhotoViewer(this.url);
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          maxScale: 5,
+          child: Image.network(
+            url,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => const Icon(
+              Icons.broken_image_outlined,
+              color: Colors.white54,
+              size: 48,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _initialsOf(String name) {
+  final parts = name.split(' ').where((p) => p.isNotEmpty).take(2);
+  final out = parts.map((p) => p[0].toUpperCase()).join();
+  return out.isEmpty ? '?' : out;
+}
+
+/// Where the job is and how far from the worker: what decides whether it is
+/// worth bidding on, so it sits between the description and the price.
+class _JobLocation extends ConsumerWidget {
+  const _JobLocation({required this.job});
+  final Job job;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.kazi;
+    final lang = ref.watch(langProvider);
+    final here = ref.watch(customerLocationProvider).valueOrNull;
+    final at = LatLng(job.address.lat, job.address.lng);
+    final km = here == null
+        ? job.distanceKm
+        : Geolocator.distanceBetween(
+                here.coords.lat,
+                here.coords.lng,
+                at.latitude,
+                at.longitude,
+              ) /
+              1000;
+
+    return KaziCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          KaziMap(home: at, height: 170),
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
+              children: [
+                Icon(Icons.place_rounded, size: 18, color: c.brand),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    job.address.line1,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: sans(14, weight: 700, color: c.ink),
+                  ),
+                ),
+                if (km != null)
+                  Text(
+                    TP(
+                      '${km.toStringAsFixed(1)} km away',
+                      'km ${km.toStringAsFixed(1)}',
+                    )(lang),
+                    style: sans(13, weight: 800, color: c.brand),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A job this person may not open — another trade, outside their area, or
+/// already someone else's. Said plainly, with a way back, instead of a bare
+/// "Not your job" in red.
+class _NotAvailable extends ConsumerWidget {
+  const _NotAvailable();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.kazi;
+    final lang = ref.watch(langProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 40, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: c.surface2,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(Icons.lock_outline_rounded, color: c.ink2, size: 26),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            const TP(
+              "This job isn't available to you",
+              'Kazi hii haipatikani kwako',
+            )(lang),
+            style: display(24, weight: 700, color: c.ink),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            const TP(
+              'You can only see jobs in your skills and area, or ones given to you. This one may also have been taken.',
+              'Unaona kazi za ujuzi na eneo lako tu, au ulizopewa. Huenda hii pia imeshachukuliwa.',
+            )(lang),
+            style: sans(14.5, color: c.ink2, height: 1.5),
+          ),
+          const SizedBox(height: 22),
+          FilledButton(
+            onPressed: () => Navigator.of(context).maybePop(),
+            child: Text(const TP('Back to jobs', 'Rudi kwenye kazi')(lang)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Who called the job off and why, on a cancelled job.
+class _CancelledNote extends StatelessWidget {
+  const _CancelledNote({
+    required this.job,
+    required this.isCustomer,
+    required this.lang,
+  });
+
+  final Job job;
+  final bool isCustomer;
+  final Lang lang;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.kazi;
+    final mine =
+        (job.cancelledBy == 'customer' && isCustomer) ||
+        (job.cancelledBy == 'worker' && !isCustomer);
+    final who = switch (job.cancelledBy) {
+      _ when mine => const TP('You cancelled', 'Uliisitisha'),
+      'customer' => const TP('The customer cancelled', 'Mteja aliisitisha'),
+      'worker' => const TP('The worker cancelled', 'Fundi aliisitisha'),
+      'staff' => const TP(
+        'KAZI cancelled this job',
+        'KAZI iliisitisha kazi hii',
+      ),
+      _ => const TP('Cancelled', 'Imesitishwa'),
+    };
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(KaziRadius.card),
+        border: Border.all(color: c.line),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.cancel_outlined, color: c.danger, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(who(lang), style: sans(14.5, weight: 800, color: c.ink)),
+                const SizedBox(height: 2),
+                Text(
+                  job.cancelReason!,
+                  style: sans(13.5, color: c.ink2, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

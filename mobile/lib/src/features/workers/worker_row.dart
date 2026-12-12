@@ -55,10 +55,12 @@ class WorkerRow extends ConsumerWidget {
       _ => const TP('Offline', 'Hayupo')(lang),
     };
 
-    final price = worker.quotedPrice ??
+    final price =
+        worker.quotedPrice ??
         (worker.priceItems.isNotEmpty ? worker.priceItems.first.amount : null);
 
-    final label = actionLabel ?? const TP('View profile', 'Angalia wasifu')(lang);
+    final label =
+        actionLabel ?? const TP('View profile', 'Angalia wasifu')(lang);
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -76,18 +78,41 @@ class WorkerRow extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: featured ? c.brand : c.surface2,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    worker.initials,
-                    style: display(15, weight: 800, color: featured ? c.brandInk : c.ink2),
-                  ),
+                Builder(
+                  builder: (_) {
+                    final letters = Text(
+                      worker.initials,
+                      style: display(
+                        15,
+                        weight: 800,
+                        color: featured ? c.brandInk : c.ink2,
+                      ),
+                    );
+                    final url = worker.avatarUrl;
+                    return Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: featured ? c.brand : c.surface2,
+                        shape: BoxShape.circle,
+                      ),
+                      // Initials until the picture lands, and again if the
+                      // link it arrived on has expired.
+                      child: url == null
+                          ? letters
+                          : Image.network(
+                              ref.read(apiProvider).mediaUrl(url),
+                              width: 44,
+                              height: 44,
+                              fit: BoxFit.cover,
+                              loadingBuilder: (_, child, progress) =>
+                                  progress == null ? child : letters,
+                              errorBuilder: (_, __, ___) => letters,
+                            ),
+                    );
+                  },
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -122,7 +147,10 @@ class WorkerRow extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: c.accentSoft,
                     borderRadius: BorderRadius.circular(999),
@@ -187,7 +215,7 @@ class WorkerRow extends ConsumerWidget {
                     Expanded(
                       child: _Fact(
                         icon: Icons.work_outline_rounded,
-                        value: '${worker.completedJobs} ${S.jobs(lang)}',
+                        value: S.jobCount(worker.completedJobs)(lang),
                       ),
                     ),
                   ],
@@ -200,7 +228,7 @@ class WorkerRow extends ConsumerWidget {
                         icon: Icons.location_on_outlined,
                         value: worker.distanceKm != null
                             ? '${worker.distanceKm!.toStringAsFixed(1)} km'
-                                '${worker.etaMinutes != null ? ' · ${worker.etaMinutes} min' : ''}'
+                                  '${worker.etaMinutes != null ? ' · ${worker.etaMinutes} min' : ''}'
                             : 'Dar es Salaam',
                       ),
                     ),
@@ -230,7 +258,8 @@ class WorkerRow extends ConsumerWidget {
                   width: double.infinity,
                   child: featured
                       ? FilledButton(
-                          onPressed: onAction ??
+                          onPressed:
+                              onAction ??
                               () => context.push('/workers/${worker.id}'),
                           style: FilledButton.styleFrom(
                             minimumSize: const Size.fromHeight(44),
@@ -242,7 +271,8 @@ class WorkerRow extends ConsumerWidget {
                           child: Text(label),
                         )
                       : OutlinedButton(
-                          onPressed: onAction ??
+                          onPressed:
+                              onAction ??
                               () => context.push('/workers/${worker.id}'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: c.brand,
@@ -296,6 +326,139 @@ class _Fact extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// A worker as one compact row, for lists: photo, name, headline, the three
+/// facts people compare on (rating, distance, jobs done) and the price.
+///
+/// The full [WorkerRow] card is around 430 points tall — a header band, a
+/// paragraph, a fact grid and a button — so a list of them showed one and a
+/// half workers a screen. This shows five, and the whole row opens the profile.
+class WorkerTile extends ConsumerWidget {
+  const WorkerTile({super.key, required this.worker});
+  final Worker worker;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.kazi;
+    final lang = ref.watch(langProvider);
+    final price =
+        worker.quotedPrice ??
+        (worker.priceItems.isEmpty
+            ? null
+            : worker.priceItems
+                  .map((p) => p.amount)
+                  .reduce((a, b) => a < b ? a : b));
+    final active = worker.presence == 'active';
+    final busy = worker.presence == 'on_a_job';
+    final facts = [
+      if (worker.ratingCount > 0)
+        '★ ${worker.rating.toStringAsFixed(1)}'
+      else
+        const TP('New', 'Mpya')(lang),
+      if (worker.distanceKm != null)
+        '${worker.distanceKm!.toStringAsFixed(1)} km',
+      S.jobCount(worker.completedJobs)(lang),
+    ].join('  ·  ');
+
+    return KaziCard(
+      onTap: () => context.push('/workers/${worker.id}'),
+      padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+      child: Row(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Avatar(
+                worker.initials,
+                imageUrl: worker.avatarUrl == null
+                    ? null
+                    : ref.read(apiProvider).mediaUrl(worker.avatarUrl!),
+                size: 52,
+              ),
+              // Green only for someone heard from just now — a switch left on
+              // is not "here".
+              if (active || busy)
+                Positioned(
+                  right: -1,
+                  bottom: -1,
+                  child: Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: active ? c.success : c.accent,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: c.surface, width: 2.5),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        worker.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: sans(15.5, weight: 800, color: c.ink),
+                      ),
+                    ),
+                    if (worker.isVerified) ...[
+                      const SizedBox(width: 5),
+                      const VerifiedBadge(size: 14),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  worker.headline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sans(13, weight: 500, color: c.ink2),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  facts,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: sans(12.5, weight: 700, color: c.ink3),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                price == null
+                    ? const TP('On request', 'Kwa ombi')(lang)
+                    : tsh(price),
+                style: sans(
+                  price == null ? 12.5 : 14.5,
+                  weight: 800,
+                  color: price == null ? c.ink3 : c.ink,
+                ),
+              ),
+              if (price != null && worker.quotedPrice == null)
+                Text(
+                  const TP('from', 'kuanzia')(lang),
+                  style: sans(11, weight: 600, color: c.ink3),
+                ),
+              const SizedBox(height: 6),
+              Icon(Icons.chevron_right_rounded, color: c.ink3),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

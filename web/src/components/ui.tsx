@@ -24,10 +24,10 @@ export function PrimaryButton({
     <button
       onClick={onClick}
       disabled={disabled}
-      className={`flex min-h-[56px] w-full items-center justify-center gap-[9px] rounded-2xl font-sans text-base font-bold shadow-[var(--shadow)] transition-colors ${
+      className={`flex min-h-[54px] w-full items-center justify-center gap-[9px] rounded-2xl font-sans text-[15.5px] font-bold transition-[background-color,box-shadow,transform] duration-150 ${
         disabled
-          ? "bg-surface3 text-ink3"
-          : "bg-brand text-brand-ink hover:bg-brand-deep"
+          ? "cursor-not-allowed bg-surface3 text-ink3"
+          : "bg-brand text-brand-ink shadow-[var(--shadowBrand)] hover:-translate-y-px hover:bg-brand-deep active:translate-y-0"
       } ${className}`}
     >
       {icon}
@@ -217,7 +217,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl bg-surface shadow-[var(--shadow)] ${
+      className={`rounded-2xl bg-surface shadow-[var(--shadowSm)] ${
         active ? "border-[1.5px] border-brand" : "border border-line"
       } ${className}`}
     >
@@ -242,15 +242,26 @@ export function Radio({ on }: { on: boolean }) {
   );
 }
 
-/** Square-ish avatar with the worker's initials. */
+/**
+ * Square-ish avatar: the person's picture when they have set one, their
+ * initials when they have not.
+ *
+ * Initials are the fallback rather than a silhouette because they are always
+ * available and they distinguish two people in a list, which a generic outline
+ * does not. The picture sits on top of them, opaque, so a PNG with
+ * transparency reads as a picture rather than as letters showing through; a
+ * link that has expired hides itself and leaves the initials it was covering.
+ */
 export function Avatar({
   initials,
+  src,
   tone = false,
   size = 46,
   radius = 15,
   font = 15,
 }: {
   initials: string;
+  src?: string | null;
   tone?: boolean;
   size?: number;
   radius?: number;
@@ -258,7 +269,7 @@ export function Avatar({
 }) {
   return (
     <span
-      className={`grid flex-none place-items-center font-display font-extrabold ${
+      className={`relative grid flex-none place-items-center overflow-hidden font-display font-extrabold ${
         tone ? "bg-brand-soft text-brand" : "bg-surface2 text-ink2"
       }`}
       style={{
@@ -269,6 +280,23 @@ export function Avatar({
       }}
     >
       {initials}
+      {src && (
+        /* eslint-disable-next-line @next/next/no-img-element -- a signed,
+           short-lived URL cannot be run through the image optimiser, which
+           would cache it past its expiry. */
+        <img
+          src={src}
+          alt=""
+          width={size}
+          height={size}
+          onError={(e) => {
+            e.currentTarget.hidden = true;
+          }}
+          className={`absolute inset-0 h-full w-full object-cover ${
+            tone ? "bg-brand-soft" : "bg-surface2"
+          }`}
+        />
+      )}
     </span>
   );
 }
@@ -295,5 +323,61 @@ export function Pill({
     >
       {children}
     </span>
+  );
+}
+
+/** Top-of-page heading shared by every signed-in screen. */
+export function PageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  actions,
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        {eyebrow && <span className="kz-eyebrow mb-2">{eyebrow}</span>}
+        <h1 className="font-display text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-ink sm:text-[34px]">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="mt-2 max-w-2xl font-sans text-[15px] font-medium leading-[1.55] text-ink2">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      {actions && <div className="flex flex-none flex-wrap gap-2">{actions}</div>}
+    </header>
+  );
+}
+
+/** A friendly empty state: icon, a line of explanation, one way forward. */
+export function EmptyState({
+  icon,
+  title,
+  body,
+  action,
+}: {
+  icon: string;
+  title: ReactNode;
+  body?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center rounded-3xl border border-dashed border-line bg-surface/60 px-6 py-16 text-center">
+      <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-brand">
+        <Icon d={icon} size={24} width={2} />
+      </span>
+      <h3 className="mt-5 font-display text-[19px] font-bold tracking-[-0.02em] text-ink">{title}</h3>
+      {body && (
+        <p className="mt-2 max-w-sm font-sans text-[14px] font-medium leading-[1.6] text-ink2">{body}</p>
+      )}
+      {action && <div className="mt-6">{action}</div>}
+    </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   BADGE_CHECK,
   BRIEFCASE,
   CASH,
+  CHECK,
   Icon,
   PIN,
   Star,
@@ -19,12 +20,12 @@ import { tsh } from "@/lib/domain";
 import { useCustomerLocation } from "@/lib/location";
 import { serviceName, VERIFICATION_LABEL } from "@/lib/labels";
 import { useSession, useT } from "@/lib/session";
-import type { Review, Worker } from "@/lib/types";
+import type { Review, Worker, WorkerRecord } from "@/lib/types";
 
 export default function WorkerPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { lang, theme } = useSession();
+  const { lang, theme, isWorker } = useSession();
   const { coords, ready } = useCustomerLocation();
   const t = useT();
 
@@ -143,18 +144,25 @@ export default function WorkerPage() {
 
         <div className="border-t border-line p-5">
           <div className="mb-4 flex items-center gap-2">
+            {/* The same four states as the app: "Active now" only when the
+                worker has been heard from lately; "Available" is the switch
+                left on, not proof they are at their phone this minute. */}
             <span
-              className={`h-2 w-2 rounded-full ${available ? "bg-success" : "bg-ink3"}`}
+              className={`h-2 w-2 rounded-full ${
+                available ? "bg-success" : worker.presence === "on_a_job" ? "bg-accent" : "bg-ink3"
+              }`}
             />
             <span className="font-sans text-[13px] font-semibold text-ink2">
-              {available
-                ? t(["Available now", "Yupo sasa"] as const)
-                : worker.availability === "busy"
-                  ? t(["On another job", "Ana kazi nyingine"] as const)
-                  : t(["Offline", "Hayupo"] as const)}
+              {worker.presence === "active"
+                ? t(["Active now", "Yupo mtandaoni"] as const)
+                : worker.presence === "available"
+                  ? t(["Available", "Anapatikana"] as const)
+                  : worker.presence === "on_a_job"
+                    ? t(["On another job", "Ana kazi nyingine"] as const)
+                    : t(["Offline", "Hayupo"] as const)}
             </span>
           </div>
-          {topSkill && (
+          {topSkill && !isWorker && (
             <Link
               href={`/jobs/new?service=${topSkill.slug}&worker=${worker.id}`}
               className="no-underline"
@@ -169,6 +177,8 @@ export default function WorkerPage() {
           )}
         </div>
       </section>
+
+      {worker.record && <TrackRecord record={worker.record} />}
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card title={t(["Reliability", "Uaminifu"] as const)}>
@@ -395,5 +405,87 @@ function Meter({
         />
       </div>
     </div>
+  );
+}
+
+
+/**
+ * Jobs taken, completed, not completed and reports — what a customer weighs
+ * before hiring. Problems are coloured only when there are some.
+ */
+function TrackRecord({ record: r }: { record: WorkerRecord }) {
+  const t = useT();
+  const { lang } = useSession();
+  const since = new Date(r.member_since).toLocaleDateString(lang === "sw" ? "sw-TZ" : "en-GB", {
+    month: "short",
+    year: "numeric",
+  });
+  const missed = [
+    r.cancelled_by_worker > 0 &&
+      t([`${r.cancelled_by_worker} cancelled`, `${r.cancelled_by_worker} alizositisha`] as const),
+    r.no_shows > 0 && t([`${r.no_shows} no-show${r.no_shows === 1 ? "" : "s"}`, `${r.no_shows} hakufika`] as const),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const tiles: { key: string; value: number; label: string; note?: string; tone: string; soft: string; d: string }[] = [
+    {
+      key: "taken",
+      value: r.taken,
+      label: t(["Jobs taken", "Kazi alizochukua"] as const),
+      note: r.in_progress > 0 ? t([`${r.in_progress} in progress`, `${r.in_progress} zinaendelea`] as const) : undefined,
+      tone: "text-ink",
+      soft: "bg-surface2",
+      d: BRIEFCASE,
+    },
+    {
+      key: "completed",
+      value: r.completed,
+      label: t(["Completed", "Zilizokamilika"] as const),
+      tone: "text-success",
+      soft: "bg-success-soft",
+      d: CHECK,
+    },
+    {
+      key: "not-completed",
+      value: r.not_completed,
+      label: t(["Not completed", "Hazikukamilika"] as const),
+      note: missed || undefined,
+      tone: r.not_completed > 0 ? "text-accent-ink" : "text-ink3",
+      soft: r.not_completed > 0 ? "bg-accent-soft" : "bg-surface2",
+      d: "M5 12h14M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z",
+    },
+    {
+      key: "reports",
+      value: r.reports,
+      label: t(["Reports", "Ripoti"] as const),
+      note: r.reports === 0 ? t(["None", "Hakuna"] as const) : t(["Reviewed by KAZI", "Zinakaguliwa na KAZI"] as const),
+      tone: r.reports > 0 ? "text-danger" : "text-ink3",
+      soft: r.reports > 0 ? "bg-danger-soft" : "bg-surface2",
+      d: "M5 21V4h11l-1.5 4L16 12H5",
+    },
+  ];
+  return (
+    <section aria-labelledby="track-record">
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 id="track-record" className="font-display text-[18px] font-bold tracking-[-0.02em]">
+          {t(["Track record", "Rekodi ya kazi"] as const)}
+        </h2>
+        <span className="font-sans text-[12.5px] font-semibold text-ink3">
+          {t([`On KAZI since ${since}`, `Yupo KAZI tangu ${since}`] as const)}
+        </span>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {tiles.map((x) => (
+          <div key={x.key} data-testid={`record-${x.key}`} className="rounded-2xl border border-line bg-surface p-4">
+            <span className={`grid h-8 w-8 place-items-center rounded-[10px] ${x.soft} ${x.tone}`}>
+              <Icon d={x.d} size={16} width={2.2} />
+            </span>
+            <dd className="mt-4 font-display text-[26px] font-extrabold leading-none tabular-nums text-ink">{x.value}</dd>
+            <dt className="mt-1 font-sans text-[13px] font-bold text-ink2">{x.label}</dt>
+            {x.note && <p className={`mt-0.5 truncate font-sans text-[12px] font-semibold ${x.tone}`}>{x.note}</p>}
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

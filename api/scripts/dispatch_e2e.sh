@@ -29,6 +29,18 @@ print(f\"  {svc['name_en']} — {len(svc['tasks'])} tasks to choose from:\")
 for t in svc['tasks']:
     print(f\"    · {t['name_en']:28} {t['typical_duration']:>12}  TSh {t['price_min']:,}–{t['price_max']:,}\")"
 
+step "1b. Nearby workers have the app open"
+# Instant jobs only go to workers whose app is open right now — it proves it
+# by asking for offers. Here the plumbers and a gardener check in, as their
+# phones would every few seconds.
+for P in +255712000001 +255712000002; do
+  WT=$(login "$P")
+  curl -sS -o /dev/null -X PATCH "$API/workers/me/availability" -H "authorization: Bearer $WT" \
+    -H 'content-type: application/json' -d '{"availability":"available"}' || true
+  curl -sS -o /dev/null "$API/jobs/offers/mine" -H "authorization: Bearer $WT"
+done
+echo "  2 workers listening"
+
 step "2. Customer posts it as an INSTANT job — no browsing, no bidding"
 ADDR=$(curl -sS "$API/me/addresses" -H "authorization: Bearer $CUST" | j "[0]['id']")
 JOB=$(curl -sS -X POST "$API/jobs" -H "authorization: Bearer $CUST" \
@@ -42,23 +54,32 @@ JOB_ID=$(echo "$JOB" | j "['id']")
 echo "  job $(echo "$JOB" | j "['reference']") status=$(echo "$JOB" | j "['status']")"
 
 step "3. The system has already offered it to the nearest suitable worker"
-curl -sS "$API/jobs/$JOB_ID/offer" -H "authorization: Bearer $CUST" \
-  | python3 -c "import sys,json;d=json.load(sys.stdin);print(f\"  -> {d['worker_name']}  rank {d['rank']}  {d['distance_km']} km  {d['eta_minutes']} min  TSh {d['quoted_price']:,}  ({d['seconds_remaining']}s to answer)\")"
-
-step "4. That worker sees it in their offers"
-W_PLUMBER=$(login "+255712000006")
-curl -sS "$API/jobs/offers/mine" -H "authorization: Bearer $W_PLUMBER" \
-  | python3 -c "import sys,json;d=json.load(sys.stdin);print(f'  {len(d)} pending offer(s)')"
-
-step "5. They decline — dispatch moves to the next candidate"
-NEXT=$(curl -sS -X POST "$API/jobs/$JOB_ID/offer/decline" -H "authorization: Bearer $W_PLUMBER" \
-  -H 'content-type: application/json' -d '{"reason":"Already on another job"}')
-if [ "$NEXT" = "null" ]; then
-  echo "  no one else nearby has this skill — job opened for bids instead"
-  curl -sS "$API/jobs/$JOB_ID" -H "authorization: Bearer $CUST" \
-    | python3 -c "import sys,json;print('  job status =', json.load(sys.stdin)['status'])"
+OFFER=$(curl -sS "$API/jobs/$JOB_ID/offer" -H "authorization: Bearer $CUST")
+if [ "$OFFER" = "null" ]; then
+  # No plumber with the app open nearby: the job is not left waiting on
+  # phones in pockets — it opens for bids at once.
+  echo "  no plumber listening nearby — job opened for bids instead (status $(curl -sS "$API/jobs/$JOB_ID" -H "authorization: Bearer $CUST" | j "['status']"))"
+  curl -sS -o /dev/null -X POST "$API/jobs/$JOB_ID/cancel" -H "authorization: Bearer $CUST" \
+    -H 'content-type: application/json' -d '{"reason":"Dispatch script cleaning up"}'
 else
-  echo "$NEXT" | python3 -c "import sys,json;d=json.load(sys.stdin);print(f\"  -> now offered to {d['worker_name']} ({d['distance_km']} km)\")"
+  echo "$OFFER" \
+    | python3 -c "import sys,json;d=json.load(sys.stdin);print(f\"  -> {d['worker_name']}  rank {d['rank']}  {d['distance_km']} km  {d['eta_minutes']} min  TSh {d['quoted_price']:,}  ({d['seconds_remaining']}s to answer)\")"
+
+  step "4. That worker sees it in their offers"
+  W_PLUMBER=$(login "+255712000006")
+  curl -sS "$API/jobs/offers/mine" -H "authorization: Bearer $W_PLUMBER" \
+    | python3 -c "import sys,json;d=json.load(sys.stdin);print(f'  {len(d)} pending offer(s)')"
+
+  step "5. They decline — dispatch moves to the next candidate"
+  NEXT=$(curl -sS -X POST "$API/jobs/$JOB_ID/offer/decline" -H "authorization: Bearer $W_PLUMBER" \
+    -H 'content-type: application/json' -d '{"reason":"Already on another job"}')
+  if [ "$NEXT" = "null" ]; then
+    echo "  no one else nearby has this skill — job opened for bids instead"
+    curl -sS "$API/jobs/$JOB_ID" -H "authorization: Bearer $CUST" \
+      | python3 -c "import sys,json;print('  job status =', json.load(sys.stdin)['status'])"
+  else
+    echo "$NEXT" | python3 -c "import sys,json;d=json.load(sys.stdin);print(f\"  -> now offered to {d['worker_name']} ({d['distance_km']} km)\")"
+  fi
 fi
 
 step "6. A gardening job goes through the same dispatch, and is accepted"

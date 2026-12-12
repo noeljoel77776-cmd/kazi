@@ -69,62 +69,70 @@ export function Faq() {
   const [open, setOpen] = useState<number | null>(0);
 
   return (
-    <section className="py-14">
-      <div className="mb-10 text-center">
-        <span className="inline-flex rounded-full border border-line bg-surface px-4 py-[6px] font-sans text-[12.5px] font-bold text-ink2">
-          {t(["FAQ", "Maswali"] as const)}
-        </span>
-        <h2 className="mx-auto mt-4 max-w-2xl font-display text-[30px] font-bold leading-[1.15] tracking-[-0.03em] sm:text-[38px]">
-          <mark className="bg-brand px-2 text-brand-ink">
-            {t(["Got questions?", "Una maswali?"] as const)}
-          </mark>{" "}
-          {t(["We've got answers.", "Tuna majibu."] as const)}
-        </h2>
-      </div>
+    <section id="faq" className="scroll-mt-24 py-20 sm:py-28">
+      <div className="grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+        <div className="lg:sticky lg:top-28 lg:self-start">
+          <span className="kz-eyebrow">{t(["FAQ", "Maswali"] as const)}</span>
+          <h2 className="mt-4 font-display text-[34px] font-bold leading-[1.08] tracking-[-0.035em] sm:text-[44px]">
+            {t(["Questions, answered.", "Maswali, yamejibiwa."] as const)}
+          </h2>
+          <p className="mt-4 max-w-sm font-sans text-[15.5px] font-medium leading-[1.65] text-ink2">
+            {t([
+              "Everything you need to know about hiring and working on KAZI. Can't find it here?",
+              "Kila unachohitaji kujua kuhusu kuajiri na kufanya kazi KAZI. Hukupata jibu?",
+            ] as const)}
+          </p>
+          <a
+            href="mailto:msaada@kazi.co.tz"
+            className="kz-btn kz-btn-secondary mt-6"
+          >
+            {t(["Talk to our team", "Ongea na timu yetu"] as const)}
+          </a>
+        </div>
 
-      <div className="mx-auto grid max-w-4xl gap-x-8 gap-y-2 md:grid-cols-2">
-        {FAQS.map((item, i) => {
-          const isOpen = open === i;
-          return (
-            <div key={item.q[0]} className="border-b border-line">
-              <h3>
-                <button
-                  onClick={() => setOpen(isOpen ? null : i)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-start gap-3 py-4 text-left"
-                >
-                  <span className="mt-[2px] grid h-7 w-7 flex-none place-items-center rounded-lg bg-brand-soft font-sans text-[13px] font-extrabold text-brand">
-                    ?
-                  </span>
-                  <span className="flex-1 font-sans text-[15px] font-bold text-ink">
-                    {t(item.q)}
-                  </span>
-                  <Icon
-                    d={CHEVRON_DOWN}
-                    size={16}
-                    width={2.4}
-                    className={`mt-1 flex-none text-ink3 transition-transform ${
-                      isOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-              </h3>
-              {isOpen && (
-                <p className="pb-5 pl-10 pr-6 font-sans text-[13.5px] font-medium leading-[1.65] text-ink2">
-                  {t(item.a)}
-                </p>
-              )}
-            </div>
-          );
-        })}
+        <div className="flex flex-col gap-3">
+          {FAQS.map((item, i) => {
+            const isOpen = open === i;
+            return (
+              <div
+                key={item.q[0]}
+                className={`rounded-2xl border bg-surface transition-[border-color,box-shadow] duration-200 ${
+                  isOpen ? "border-brand/40 shadow-[var(--shadow)]" : "border-line hover:border-ink3/40"
+                }`}
+              >
+                <h3>
+                  <button
+                    onClick={() => setOpen(isOpen ? null : i)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center gap-4 px-5 py-[18px] text-left sm:px-6"
+                  >
+                    <span className="flex-1 font-sans text-[15.5px] font-bold text-ink">
+                      {t(item.q)}
+                    </span>
+                    <span
+                      className={`grid h-8 w-8 flex-none place-items-center rounded-full transition-colors ${
+                        isOpen ? "bg-brand text-brand-ink" : "bg-surface2 text-ink2"
+                      }`}
+                    >
+                      <Icon
+                        d={CHEVRON_DOWN}
+                        size={15}
+                        width={2.4}
+                        className={`transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
+                      />
+                    </span>
+                  </button>
+                </h3>
+                {isOpen && (
+                  <p className="kz-up px-5 pb-5 pr-14 font-sans text-[14.5px] font-medium leading-[1.7] text-ink2 sm:px-6 sm:pr-16">
+                    {t(item.a)}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
-
-      <p className="mt-10 text-center font-sans text-[13.5px] font-medium text-ink2">
-        {t(["Still stuck?", "Bado una swali?"] as const)}{" "}
-        <a href="mailto:msaada@kazi.co.tz" className="font-bold underline underline-offset-4">
-          {t(["Talk to us.", "Wasiliana nasi."] as const)}
-        </a>
-      </p>
     </section>
   );
 }

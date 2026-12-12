@@ -50,20 +50,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
   const [theme, setTheme] = useState<Theme>("light");
 
+  // Until the stored theme has been read, writing would overwrite it with the
+  // default — and under Strict Mode the restore effect runs a second time and
+  // reads that default back, so a saved "dark" never survived a reload.
+  const [restored, setRestored] = useState(false);
+
   // Restore preferences before the first paint of interactive content.
   useEffect(() => {
     setLangState(readStored<Lang>(LANG_KEY, "en"));
-    setTheme(readStored<Theme>(THEME_KEY, "light"));
+    // A theme the person chose wins; otherwise follow the device, and keep
+    // following it — someone whose phone turns dark at sunset gets a dark
+    // KAZI too. It used to start light whatever the device said.
+    const chosen = readStored<Theme | "">(THEME_KEY, "");
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    setTheme(chosen === "dark" || chosen === "light" ? chosen : media?.matches ? "dark" : "light");
+    setRestored(true);
+    if (!chosen && media) {
+      const follow = (e: MediaQueryListEvent) => {
+        if (!readStored<Theme | "">(THEME_KEY, "")) setTheme(e.matches ? "dark" : "light");
+      };
+      media.addEventListener("change", follow);
+      return () => media.removeEventListener("change", follow);
+    }
   }, []);
 
   useEffect(() => {
+    if (!restored) return;
     document.documentElement.setAttribute("data-theme", theme);
-    try {
-      window.localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      /* private browsing */
-    }
-  }, [theme]);
+  }, [theme, restored]);
 
   const refreshUser = useCallback(async () => {
     if (!tokens.access) {
@@ -108,7 +122,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       lang,
       theme,
       setLang,
-      toggleTheme: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
+      // Only a deliberate choice is saved; until then the device decides.
+      toggleTheme: () =>
+        setTheme((t) => {
+          const next = t === "dark" ? "light" : "dark";
+          try {
+            window.localStorage.setItem(THEME_KEY, next);
+          } catch {
+            /* private browsing */
+          }
+          return next;
+        }),
       signIn: async (pair) => {
         tokens.save(pair);
         await refreshUser();

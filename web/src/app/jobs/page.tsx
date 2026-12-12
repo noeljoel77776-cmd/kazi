@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { JobCard } from "@/components/JobCard";
+import { foldTeams, JobOrTeam } from "@/components/TeamCard";
+import { HistoryList } from "@/components/HistoryList";
 import { useEffect, useState } from "react";
 import { OfferInbox } from "@/components/Dispatch";
-import { PrimaryButton } from "@/components/ui";
+import { EmptyState, PageHeader } from "@/components/ui";
+import { BRIEFCASE, Icon } from "@/components/Icon";
 import { api } from "@/lib/api";
 import { useSession, useT } from "@/lib/session";
 import type { Job } from "@/lib/types";
@@ -41,18 +44,17 @@ export default function JobsPage() {
           setOpenJobs(open);
         }
       } else if (tab === "history") {
-        // Both sides: one account can hire and be hired, and asking only the
-        // customer side left a worker's finished jobs in no tab at all.
-        const [asCustomer, asWorker] = await Promise.all([
-          api.jobs("customer", false).catch(() => []),
-          isWorker ? api.jobs("worker", false).catch(() => []) : Promise.resolve([]),
-        ]);
-        const byId = new Map(asCustomer.map((j) => [j.id, j]));
-        for (const j of asWorker) byId.set(j.id, j);
-        if (!cancelled) setJobs([...byId.values()]);
+        // History loads itself, a page at a time (HistoryList).
+        if (!cancelled) {
+          setJobs([]);
+          setOpenJobs([]);
+        }
       } else {
         const rows = await api.jobs("customer", true).catch(() => []);
-        if (!cancelled) setJobs(rows);
+        if (!cancelled) {
+          setJobs(rows);
+          setOpenJobs([]);
+        }
       }
       if (!cancelled) setLoading(false);
     })();
@@ -73,24 +75,33 @@ export default function JobsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="font-display text-2xl font-bold tracking-[-0.02em]">
-          {t(["Jobs", "Kazi"] as const)}
-        </h1>
-        <Link href="/jobs/new" className="no-underline">
-          <span className="inline-flex min-h-[44px] items-center rounded-xl bg-brand px-4 font-sans text-sm font-bold text-brand-ink">
-            {t(["New job", "Kazi mpya"] as const)}
-          </span>
-        </Link>
-      </div>
+      <PageHeader
+        title={t(["Jobs", "Kazi"] as const)}
+        subtitle={t([
+          "Track what's in progress and look back at finished work.",
+          "Fuatilia kazi zinazoendelea na uangalie zilizokamilika.",
+        ] as const)}
+        actions={
+          // Posting is for customers; a worker's account takes jobs.
+          !isWorker && (
+            <Link href="/jobs/new" className="kz-btn kz-btn-primary">
+              <Icon d="M12 5v14M5 12h14" size={16} width={2.6} />
+              {t(["New job", "Kazi mpya"] as const)}
+            </Link>
+          )
+        }
+      />
 
-      <div className="kz-scroll flex gap-2 overflow-x-auto">
+      <div className="kz-scroll -mx-1 flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-surface2/70 p-1">
         {tabs.map((x) => (
           <button
             key={x.id}
             onClick={() => setTab(x.id)}
-            className={`flex-none rounded-full px-4 py-2 font-sans text-[13px] font-bold ${
-              tab === x.id ? "bg-ink text-bg" : "border border-line bg-surface2 text-ink2"
+            aria-pressed={tab === x.id}
+            className={`min-h-[38px] flex-none rounded-full px-4 font-sans text-[13.5px] font-bold transition-colors ${
+              tab === x.id
+                ? "bg-surface text-ink shadow-[var(--shadowSm)]"
+                : "text-ink2 hover:text-ink"
             }`}
           >
             {t(x.label)}
@@ -98,8 +109,14 @@ export default function JobsPage() {
         ))}
       </div>
 
-      {loading ? (
-        <div className="kz-shimmer h-32 rounded-2xl" />
+      {tab === "history" ? (
+        <HistoryList />
+      ) : loading ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="kz-shimmer h-[118px] rounded-2xl" />
+          ))}
+        </div>
       ) : (
         <>
           {tab === "worker" && (
@@ -125,27 +142,37 @@ export default function JobsPage() {
           )}
 
           {jobs.length === 0 && openJobs.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-line p-10 text-center">
-              <p className="font-sans text-sm font-semibold text-ink2">
-                {tab === "worker"
+            <EmptyState
+              icon={BRIEFCASE}
+              title={
+                tab === "worker"
+                  ? t(["No work here right now", "Hakuna kazi kwa sasa"] as const)
+                  : t(["No active jobs", "Hakuna kazi zinazoendelea"] as const)
+              }
+              body={
+                tab === "worker"
                   ? t([
-                      "No work here right now. Check back shortly.",
-                      "Hakuna kazi kwa sasa. Angalia tena baadaye.",
+                      "New jobs near you will show up here. Check back shortly.",
+                      "Kazi mpya karibu nawe zitaonekana hapa. Angalia tena baadaye.",
                     ] as const)
-                  : t(["Nothing here yet.", "Bado hakuna kitu."] as const)}
-              </p>
-              {tab !== "worker" && (
-                <div className="mx-auto mt-4 max-w-xs">
-                  <Link href="/jobs/new" className="no-underline">
-                    <PrimaryButton>{t(["Post a job", "Tuma kazi"] as const)}</PrimaryButton>
+                  : t([
+                      "Describe what you need and we'll match you with a verified worker nearby.",
+                      "Eleza unachohitaji na tutakuunganisha na mfanyakazi aliyethibitishwa karibu nawe.",
+                    ] as const)
+              }
+              action={
+                tab !== "worker" && !isWorker && (
+                  <Link href="/jobs/new" className="kz-btn kz-btn-primary kz-btn-lg">
+                    {t(["Post a job", "Tuma kazi"] as const)}
                   </Link>
-                </div>
-              )}
-            </div>
+                )
+              }
+            />
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              {jobs.map((j) => (
-                <JobCard key={j.id} job={j} lang={lang} />
+              {/* A team request is one card, not one per person. */}
+              {foldTeams(jobs).map((item) => (
+                <JobOrTeam key={Array.isArray(item) ? item[0].group_id! : item.id} item={item} lang={lang} />
               ))}
             </div>
           )}

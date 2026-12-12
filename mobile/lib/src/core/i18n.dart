@@ -11,7 +11,10 @@ class TP {
 }
 
 class S {
-  static const appTagline = TP('Find someone. Get it done.', 'Pata mtu. Kazi ikamilike.');
+  static const appTagline = TP(
+    'Find someone. Get it done.',
+    'Pata mtu. Kazi ikamilike.',
+  );
   static const welcomeBody = TP(
     'Verified workers for household and manual jobs across Dar es Salaam. Clear prices. Safe payment.',
     'Wafanyakazi waliothibitishwa kwa kazi za nyumbani kote Dar es Salaam. Bei wazi. Malipo salama.',
@@ -24,10 +27,16 @@ class S {
     'Tunatuma namba ya uthibitisho kwa SMS. Hakuna malipo.',
   );
   static const phoneLabel = TP('Phone number', 'Namba ya simu');
-  static const yourName = TP('Your name (new accounts)', 'Jina lako (akaunti mpya)');
+  static const yourName = TP(
+    'Your name (new accounts)',
+    'Jina lako (akaunti mpya)',
+  );
   static const sendCode = TP('Send me the code', 'Nitumie namba');
   static const otpTitle = TP('Enter your code', 'Weka namba ya uthibitisho');
-  static const otpSentTo = TP('We sent a 4-digit code to', 'Tumetuma namba ya tarakimu 4 kwa');
+  static const otpSentTo = TP(
+    'We sent a 4-digit code to',
+    'Tumetuma namba ya tarakimu 4 kwa',
+  );
   static const verify = TP('Verify', 'Thibitisha');
   static const devCode = TP(
     'Development mode — no SMS is sent. Your code is',
@@ -39,7 +48,10 @@ class S {
   );
 
   static const hello = TP('Hello', 'Habari');
-  static const searchHint = TP('What do you need help with?', 'Unahitaji msaada wa nini?');
+  static const searchHint = TP(
+    'What do you need help with?',
+    'Unahitaji msaada wa nini?',
+  );
   static const kaziAssist = TP('KAZI Assist', 'Msaidizi wa KAZI');
   static const assistHeadline = TP(
     'Describe the job in your own words',
@@ -56,7 +68,10 @@ class S {
   static const seeAll = TP('See all', 'Zote');
 
   static const newJob = TP('New job', 'Kazi mpya');
-  static const createTitle = TP('What needs doing?', 'Unahitaji kufanywa nini?');
+  static const createTitle = TP(
+    'What needs doing?',
+    'Unahitaji kufanywa nini?',
+  );
   static const createBody = TP(
     'Write in Swahili or English. One sentence is enough.',
     'Andika kwa Kiswahili au Kiingereza. Sentensi moja inatosha.',
@@ -71,13 +86,22 @@ class S {
     'You can change everything on the next screen.',
     'Unaweza kubadilisha kila kitu baadaye.',
   );
-  static const describeFirst = TP('Describe the job first', 'Eleza kazi kwanza');
+  static const describeFirst = TP(
+    'Describe the job first',
+    'Eleza kazi kwanza',
+  );
   static const assistUnavailable = TP(
     'Assist is unavailable. Continue and fill in the details yourself.',
     'Msaidizi hapatikani. Endelea kuweka maelezo mwenyewe.',
   );
-  static const assistReadThisAs = TP('Assist read this as', 'Msaidizi alichambua hivi');
-  static const offlineEstimate = TP('offline estimate', 'makadirio ya nje ya mtandao');
+  static const assistReadThisAs = TP(
+    'Assist read this as',
+    'Msaidizi alichambua hivi',
+  );
+  static const offlineEstimate = TP(
+    'offline estimate',
+    'makadirio ya nje ya mtandao',
+  );
 
   static const reviewTitle = TP('Review and post', 'Angalia na tuma');
   static const category = TP('Category', 'Aina');
@@ -86,7 +110,10 @@ class S {
   static const budgetFrom = TP('Budget from', 'Bajeti kuanzia');
   static const budgetTo = TP('Budget to', 'Bajeti hadi');
   static const location = TP('Location', 'Eneo');
-  static const howHire = TP('How do you want to hire?', 'Unataka kuajiri vipi?');
+  static const howHire = TP(
+    'How do you want to hire?',
+    'Unataka kuajiri vipi?',
+  );
   static const instantJob = TP('Instant job', 'Kazi ya haraka');
   static const instantJobBody = TP(
     'Nearest worker at the suggested price',
@@ -108,8 +135,14 @@ class S {
   static const hire = TP('Hire', 'Ajiri');
   static const profile = TP('Profile', 'Wasifu');
   static const waitingForBids = TP('Waiting for bids', 'Inasubiri bei');
-  static const availableNow = TP('Available now — hire instantly', 'Wapo sasa — ajiri sasa');
+  static const availableNow = TP(
+    'Available now — hire instantly',
+    'Wapo sasa — ajiri sasa',
+  );
   static const jobs = TP('jobs', 'kazi');
+
+  /// "1 job", "3 jobs" — Swahili does not inflect: "kazi 1".
+  static TP jobCount(int n) => TP('$n ${n == 1 ? 'job' : 'jobs'}', 'kazi $n');
   static const call = TP('Call', 'Piga simu');
   static const chat = TP('Chat', 'Ujumbe');
   static const cancelJob = TP('Cancel job', 'Sitisha kazi');
@@ -134,11 +167,53 @@ class S {
 
   static const rateTitle = TP('Rate the job', 'Kadiria kazi');
   static const submitRating = TP('Submit rating', 'Tuma maoni');
-  static const commentHint = TP('Add a comment (optional)', 'Andika maoni (si lazima)');
+  static const commentHint = TP(
+    'Add a comment (optional)',
+    'Andika maoni (si lazima)',
+  );
   static const reviewPublished = TP(
     'Thank you. Your review is published.',
     'Asante. Maoni yako yamewekwa.',
   );
+
+  // Photos and documents
+  static const addPhotos = TP('Add photos', 'Ongeza picha');
+  static const photosHint = TP(
+    'A photo of the problem saves a conversation.',
+    'Picha ya tatizo huokoa maelezo mengi.',
+  );
+  static const photosLabel = TP('Photos', 'Picha');
+  static const photo = TP('Photo', 'Picha');
+  static const document = TP('Document', 'Nyaraka');
+  static const uploading = TP('Uploading...', 'Inapakia...');
+  static const takePhoto = TP('Take a photo', 'Piga picha');
+  static const chooseFromGallery = TP(
+    'Choose from gallery',
+    'Chagua kwenye ghala',
+  );
+  static const uploadFailed = TP(
+    'That file could not be uploaded.',
+    'Faili hilo halikuweza kupakiwa.',
+  );
+  static const changePicture = TP(
+    'Change your picture',
+    'Badilisha picha yako',
+  );
+  static const getVerified = TP('Get verified', 'Thibitishwa');
+  static const getVerifiedBody = TP(
+    'Send a photo of your ID. An agent checks it — nothing is decided automatically.',
+    'Tuma picha ya kitambulisho chako. Afisa atakagua — hakuna kinachoamuliwa kiotomatiki.',
+  );
+  static const documentsPrivate = TP(
+    'Only you and a KAZI agent can open these.',
+    'Wewe na afisa wa KAZI pekee ndio mnaweza kuzifungua.',
+  );
+  static const submitForReview = TP(
+    'Submit for review',
+    'Wasilisha kwa ukaguzi',
+  );
+  static const underReview = TP('Under review', 'Inakaguliwa');
+  static const submitted = TP('Submitted', 'Imewasilishwa');
 
   static const account = TP('Account', 'Akaunti');
   static const savedLocations = TP('Saved locations', 'Maeneo yaliyohifadhiwa');
@@ -151,7 +226,10 @@ class S {
   static const language = TP('Language', 'Lugha');
   static const appearance = TP('Appearance', 'Muonekano');
   static const workMode = TP('Worker mode', 'Hali ya mfanyakazi');
-  static const openJobs = TP('Open jobs near you', 'Kazi zinazopatikana karibu');
+  static const openJobs = TP(
+    'Open jobs near you',
+    'Kazi zinazopatikana karibu',
+  );
   static const placeBid = TP('Place your bid', 'Weka bei yako');
   static const yourPrice = TP('Your price (TSh)', 'Bei yako (TSh)');
   static const bidMessage = TP(

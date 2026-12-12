@@ -27,7 +27,7 @@ def make_bid_job(*, customer_id: str = "cust_1", status=JobStatus.BIDDING):
     job.status = status
     job.customer_id = customer_id
     job.task = "Garden clearing"
-    job.service = SimpleNamespace(name_en="Gardening", base_price=15000)
+    job.service = SimpleNamespace(name_en="Gardening", name_sw="Bustani", base_price=15000)
     return job
 
 
@@ -39,6 +39,15 @@ class FakeDb:
 
     def add(self, row: object) -> None:
         self.added.append(row)
+
+    async def get(self, model, key):
+        # Recipients' language is looked up for Swahili notifications; these
+        # fakes have none, so everyone gets the English.
+        return None
+
+    async def execute(self, statement, params=None):
+        # The live-update signal (pg_notify) sent with each notification.
+        return None
 
 
 def recipients(db: FakeDb) -> set[str]:

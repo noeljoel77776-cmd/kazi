@@ -31,11 +31,13 @@ test.describe("job picker", () => {
   test("every category is on the screen, not behind a dropdown", async ({
     page,
   }) => {
-    const categories = page.locator("button[aria-pressed]");
+    // Inside the page body: the header's language switch is a pressed
+    // button too, and is not a category.
+    const categories = page.locator("main button[aria-pressed]");
     // Fifteen seeded services; the exact number matters less than "all of
     // them", so this guards against a collapse back to one visible choice.
     expect(await categories.count()).toBeGreaterThan(8);
-    await expect(page.locator('button[aria-pressed="true"]')).toHaveCount(1);
+    await expect(page.locator('main button[aria-pressed="true"]')).toHaveCount(1);
   });
 
   test("picking a category swaps the tasks under it", async ({ page }) => {

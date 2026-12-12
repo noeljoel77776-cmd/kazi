@@ -43,6 +43,9 @@ JOB_TRANSITIONS: dict[JobStatus, set[JobStatus]] = {
     JobStatus.REQUESTED: {JobStatus.MATCHING, JobStatus.BIDDING, JobStatus.CANCELLED},
     JobStatus.MATCHING: {JobStatus.WORKER_SELECTED, JobStatus.CANCELLED},
     JobStatus.BIDDING: {JobStatus.WORKER_SELECTED, JobStatus.CANCELLED},
+    # A no-show going back to MATCHING/BIDDING is not a user-facing move: the
+    # dispatcher does it directly (dispatch.reassign_if_no_show), so it is not
+    # listed here where /status could reach it.
     JobStatus.WORKER_SELECTED: {JobStatus.WORKER_EN_ROUTE, JobStatus.CANCELLED},
     JobStatus.WORKER_EN_ROUTE: {JobStatus.ARRIVED, JobStatus.CANCELLED},
     JobStatus.ARRIVED: {JobStatus.IN_PROGRESS, JobStatus.CANCELLED},
@@ -96,6 +99,10 @@ class OfferStatus(StrEnum):
 
 #: How long a worker has to answer before the job moves to the next candidate.
 OFFER_TTL_SECONDS = 45
+
+#: A customer who picks a worker themselves is asking that person, not the
+#: nearest free hand, so the worker gets longer to see the request and answer.
+HIRE_REQUEST_TTL_SECONDS = 600
 
 
 class BidStatus(StrEnum):
@@ -174,3 +181,46 @@ class NotificationStatus(StrEnum):
     SENT = "sent"
     FAILED = "failed"
     READ = "read"
+
+
+class MediaKind(StrEnum):
+    """
+    What an uploaded object is for, which decides who may ever see it.
+
+    The kind is fixed at upload and never changes, so a document submitted for
+    an identity check cannot later be re-labelled as a public profile picture.
+    """
+
+    #: A photo of the work to be done, shown to anyone who can see the job.
+    JOB_PHOTO = "job_photo"
+    #: An identity or skill document. Only its owner and staff ever see it.
+    VERIFICATION_DOCUMENT = "verification_document"
+    #: A profile picture, shown wherever the person is shown.
+    AVATAR = "avatar"
+
+
+class IdentityStatus(StrEnum):
+    """
+    Where an account stands with the registration check.
+
+    Every customer and worker registers with a document showing Tanzanian
+    citizenship and the place they live. Until an administrator approves that,
+    the account can look around but cannot hire or work.
+    """
+
+    #: Signed in, but has not yet sent a document and a home location.
+    UNSUBMITTED = "unsubmitted"
+    #: Sent, waiting for an administrator.
+    PENDING = "pending"
+    APPROVED = "approved"
+    #: Sent back with a reason; the person may submit again.
+    REJECTED = "rejected"
+
+
+class CitizenshipDocument(StrEnum):
+    """Documents accepted as proof of Tanzanian citizenship."""
+
+    NATIONAL_ID = "national_id"
+    PASSPORT = "passport"
+    VOTER_ID = "voter_id"
+    BIRTH_CERTIFICATE = "birth_certificate"

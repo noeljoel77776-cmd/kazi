@@ -12,10 +12,13 @@ from app.models.enums import (
     AccountStatus,
     AuthProvider,
     BidStatus,
+    CitizenshipDocument,
+    IdentityStatus,
     OfferStatus,
     DisputeStatus,
     JobMode,
     JobStatus,
+    MediaKind,
     PaymentMethodType,
     PaymentStatus,
     Role,
@@ -176,12 +179,91 @@ class UserOut(ORM):
     suspended_reason: str | None = None
     #: Null while the app still owes them the "why are you here" question.
     onboarded_at: datetime | None = None
+    #: Signed and short-lived, null when they have not set a picture.
+    avatar_url: str | None = None
+    #: The registration check. Anything but "approved" means the account can
+    #: browse but not hire or work.
+    identity_status: IdentityStatus = IdentityStatus.APPROVED
+    #: Why a registration was rejected, so the person can fix it.
+    identity_note: str | None = None
+    #: "hire" (task provider) or "work" (worker), chosen at registration.
+    intent: str | None = None
+
+
+class RegistrationIn(BaseModel):
+    """A citizenship document and the place the person lives."""
+
+    #: Who they are: a task provider ("hire") or a worker ("work").
+    intent: Literal["hire", "work"]
+    document_type: CitizenshipDocument
+    document_media_id: str = Field(min_length=1, max_length=32)
+    document_number: str | None = Field(default=None, max_length=64)
+    #: The pin the person placed on the map.
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    #: The device's own fix. Required: registration is refused with location
+    #: off, and this is the evidence it was on.
+    gps_lat: float = Field(ge=-90, le=90)
+    gps_lng: float = Field(ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0)
+    place_label: str | None = Field(default=None, max_length=255)
+
+
+class RegistrationOut(ORM):
+    id: str
+    user_id: str
+    intent: str
+    document_type: CitizenshipDocument
+    document_number: str | None
+    lat: float
+    lng: float
+    gps_lat: float | None
+    gps_lng: float | None
+    accuracy_m: float | None
+    place_label: str | None
+    status: IdentityStatus
+    review_note: str | None
+    submitted_at: datetime
+    decided_at: datetime | None
+    #: Signed and short-lived. Present for the owner and for staff only.
+    document_url: str | None = None
+    document_content_type: str | None = None
+    #: For the admin queue.
+    user_name: str | None = None
+    user_phone: str | None = None
+
+
+class RegistrationRejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, max_length=160)
     email: str | None = None
     locale: str | None = Field(default=None, pattern="^(en|sw)$")
+    #: The id of an uploaded avatar, or an explicit null to remove the current
+    #: one. Absent means "leave it alone", which is why this is not just a
+    #: nullable field: the three states are different instructions.
+    avatar_media_id: str | None = None
+
+
+# --------------------------------------------------------------------------- media
+
+
+class MediaOut(BaseModel):
+    """
+    An uploaded object as a client sees it.
+
+    `url` is a path under the API root, signed and short-lived, so an `<img>`
+    tag can load it without a header. It is minted per response: refetch the
+    job or the profile to get a fresh one rather than storing this.
+    """
+
+    id: str
+    kind: MediaKind
+    content_type: str
+    byte_size: int
+    url: str
 
 
 # --------------------------------------------------------------------------- services
@@ -228,6 +310,28 @@ class PriceItemOut(ORM):
     unit: str
 
 
+class WorkerRecord(BaseModel):
+    """
+    A worker's track record, for a customer deciding whether to hire them.
+
+    Plain counts rather than percentages alone: "2 not completed out of 40"
+    says more than "95%", and a newcomer's "0 of 0" is honest where a rate
+    would flatter or punish them.
+    """
+
+    #: Every job they were hired for: finished, not finished, or under way.
+    taken: int
+    completed: int
+    #: Cancelled by the worker after being hired, plus no-shows.
+    not_completed: int
+    cancelled_by_worker: int
+    no_shows: int
+    in_progress: int
+    #: Reports from customers that KAZI has not dismissed.
+    reports: int
+    member_since: datetime
+
+
 class WorkerPublic(BaseModel):
     """
     The customer-facing view of a worker. Identity documents, identity numbers
@@ -238,6 +342,7 @@ class WorkerPublic(BaseModel):
     user_id: str
     name: str
     initials: str
+    avatar_url: str | None = None
     headline: str
     bio: str | None
     verification: VerificationLevel | None
@@ -257,9 +362,13 @@ class WorkerPublic(BaseModel):
     price_items: list[PriceItemOut]
     lat: float
     lng: float
+    service_radius_km: float | None = None
     distance_km: float | None = None
     eta_minutes: int | None = None
     quoted_price: int | None = None
+    #: The full track record — on a worker's own profile page only, not in
+    #: lists, where it would cost several counts per row.
+    record: WorkerRecord | None = None
 
 
 class WorkerProfileIn(BaseModel):
@@ -269,6 +378,20 @@ class WorkerProfileIn(BaseModel):
     base_lng: float
     service_radius_km: float = Field(default=10, ge=1, le=50)
     service_slugs: list[str] = Field(default_factory=list)
+
+
+class WorkerProfilePatch(BaseModel):
+    """Only the fields being changed; the rest stay as they are."""
+
+    headline: str | None = Field(default=None, min_length=3, max_length=160)
+    bio: str | None = Field(default=None, max_length=1000)
+    service_radius_km: float | None = Field(default=None, ge=1, le=50)
+
+
+class SkillsIn(BaseModel):
+    """The full set of services a worker offers; the server works out the change."""
+
+    service_slugs: list[str] = Field(min_length=1, max_length=6)
 
 
 class AvailabilityIn(BaseModel):
@@ -390,6 +513,14 @@ class BidOut(BaseModel):
 class JobOut(BaseModel):
     id: str
     reference: str
+    #: The stars this viewer gave, once they have rated the job; null before.
+    my_rating: int | None = None
+    #: When the assigned worker should be there; null when no one is coming.
+    arrive_by: datetime | None = None
+    #: Past that time and still not arrived: show it, before it is reassigned.
+    late: bool = False
+    #: How far the job is from the worker asking, on the job board only.
+    distance_km: float | None = None
     status: JobStatus
     mode: JobMode
     description: str
@@ -401,7 +532,7 @@ class JobOut(BaseModel):
     agreed_price: int | None
     scheduled_for: datetime
     address: AddressOut
-    photos: list[str]
+    photos: list[MediaOut]
     customer_id: str
     customer_name: str
     worker: WorkerPublic | None
@@ -413,6 +544,19 @@ class JobOut(BaseModel):
     #: present on a browsable worker profile.
     contact_phone: str | None = None
     contact_name: str | None = None
+    #: Once cancelled: why, readable, and who did it.
+    cancel_reason: str | None = None
+    cancelled_by: str | None = None
+    #: A place in a team request: the request, which kind of work, which place.
+    group_id: str | None = None
+    group_role: int | None = None
+    group_slot: int | None = None
+    #: Job board only: how many people this kind of work needs, and how many
+    #: places are still open.
+    group_places: int | None = None
+    group_places_left: int | None = None
+    #: The request's title, on the customer's own job lists.
+    group_title: str | None = None
     events: list[JobEventOut] = Field(default_factory=list)
 
 
@@ -472,6 +616,24 @@ class OfferOut(BaseModel):
     eta_minutes: int
     expires_at: datetime
     seconds_remaining: int
+    #: The customer picked this worker by name rather than dispatch finding them.
+    direct: bool = False
+    #: The full answer window, so a countdown can be drawn as a share of it.
+    window_seconds: int = 0
+    # What the worker needs to decide: the job, who, where, when.
+    task: str = ""
+    description: str = ""
+    service_name: str = ""
+    service_slug: str = ""
+    estimated_duration: str | None = None
+    scheduled_for: datetime | None = None
+    customer_name: str = ""
+    customer_since: datetime | None = None
+    customer_jobs: int = 0
+    area: str = ""
+    lat: float | None = None
+    lng: float | None = None
+    photo_count: int = 0
 
 
 class DeclineIn(BaseModel):
@@ -481,10 +643,25 @@ class DeclineIn(BaseModel):
 class JobStatusUpdate(BaseModel):
     status: JobStatus
     note: str | None = None
+    #: Where the worker's phone is right now. Required (or a location sent in
+    #: the last few minutes) for "arrived" and "in progress": both must be
+    #: done at the job.
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
 
 
 class CancelIn(BaseModel):
-    reason: str = Field(max_length=500)
+    """A reason from GET /jobs/{id}/cancel-reasons, plus words for "other"."""
+
+    reason: str = Field(min_length=1, max_length=32)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class CancelReasonOut(BaseModel):
+    code: str
+    label_en: str
+    label_sw: str
+    needs_note: bool
 
 
 class BidCreate(BaseModel):
@@ -504,6 +681,16 @@ class MessageOut(BaseModel):
     sender_name: str
     body: str
     created_at: datetime
+    #: When the other side opened the conversation with this in it: "Seen".
+    read_at: datetime | None = None
+
+
+class ChatOut(BaseModel):
+    """A conversation as the chat screen polls it: messages, and whether the
+    other side is typing right now."""
+
+    messages: list[MessageOut]
+    typing: bool = False
 
 
 # --------------------------------------------------------------------------- payments
@@ -528,9 +715,12 @@ class PaymentMethodOut(ORM):
 
 class PaymentQuote(BaseModel):
     amount: int
+    #: The customer's service fee on this job (zero on KAZI Plus).
     platform_fee: int
     total: int
     currency: str
+    #: The customer's monthly plan, when they have one.
+    plan: str | None = None
 
 
 class PayIn(BaseModel):
@@ -544,6 +734,7 @@ class PaymentOut(ORM):
     currency: str
     amount: int
     platform_fee: int
+    customer_fee: int = 0
     worker_payout: int
     provider: str
     provider_ref: str | None
@@ -608,9 +799,14 @@ class VerificationDecisionIn(BaseModel):
 class VerificationOut(ORM):
     id: str
     worker_id: str
+    #: Who is asking, so the queue reads as people rather than ids.
+    worker_name: str = ""
     level: VerificationLevel
     status: VerificationStatus
     review_notes: str | None
+    #: The submitted documents, links and all. Populated for the worker who
+    #: submitted them and for staff; nobody else ever sees this endpoint.
+    documents: list[MediaOut] = Field(default_factory=list)
     submitted_at: datetime
     decided_at: datetime | None
 
@@ -640,3 +836,69 @@ class Page[T](BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class HistoryService(BaseModel):
+    slug: str
+    name_en: str
+    name_sw: str
+
+
+class JobHistoryPage(BaseModel):
+    """One page of History, with what the filter bar needs to describe it."""
+
+    items: list[JobOut]
+    #: Jobs matching every filter — the "N jobs" line.
+    total: int
+    #: Per status chip (all, done, cancelled, disputed), status filter ignored.
+    counts: dict[str, int]
+    #: What the matching, not-cancelled jobs came to, in shillings.
+    value: int
+    #: Services anywhere in this person's History, for the service picker.
+    services: list[HistoryService]
+    #: Pass as `offset` for the next page; null on the last one.
+    next_offset: int | None = None
+
+
+class TeamRoleIn(BaseModel):
+    """One kind of work in a team request: what, how many people, the pay each."""
+
+    service_slug: str
+    task: str = Field(min_length=1, max_length=120)
+    workers: int = Field(ge=1, le=100)
+    estimated_duration: str = Field(min_length=1, max_length=48)
+    budget_min: int = Field(ge=0)
+    budget_max: int = Field(ge=0)
+
+    @field_validator("budget_max")
+    @classmethod
+    def check_range(cls, v: int, info) -> int:
+        lo = info.data.get("budget_min")
+        if lo is not None and v < lo:
+            raise ValueError("budget_max must be greater than or equal to budget_min")
+        return v
+
+
+class TeamRequestIn(BaseModel):
+    """Several people for one place and time — the same task, or different ones."""
+
+    title: str = Field(min_length=3, max_length=120)
+    description: str = Field(min_length=1, max_length=2000)
+    roles: list[TeamRoleIn] = Field(min_length=1, max_length=10)
+    address_id: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    address_label: str | None = Field(default=None, max_length=255)
+    scheduled_for: datetime
+    photos: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check(self) -> "TeamRequestIn":
+        if self.address_id is None and (self.lat is None or self.lng is None):
+            raise ValueError("Provide either address_id or both lat and lng")
+        total = sum(r.workers for r in self.roles)
+        if total < 2:
+            raise ValueError("A team request is for two or more people — post a normal job for one")
+        if total > 200:
+            raise ValueError("At most 200 people in one request")
+        return self

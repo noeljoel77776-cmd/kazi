@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart';
 
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -35,7 +35,10 @@ class SocialSignIn {
 
   /// Sign in with Apple only exists on Apple platforms, so the button is
   /// hidden elsewhere rather than shown and then failing.
-  static bool get appleAvailable => Platform.isIOS || Platform.isMacOS;
+  static bool get appleAvailable =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   static Future<SocialSignInResult> apple() async {
     try {
@@ -49,10 +52,10 @@ class SocialSignIn {
       if (token == null || token.isEmpty) {
         throw SocialSignInFailure('Apple did not return a sign-in token.');
       }
-      final name = [credential.givenName, credential.familyName]
-          .whereType<String>()
-          .where((p) => p.isNotEmpty)
-          .join(' ');
+      final name = [
+        credential.givenName,
+        credential.familyName,
+      ].whereType<String>().where((p) => p.isNotEmpty).join(' ');
       return SocialSignInResult(
         idToken: token,
         fullName: name.isEmpty ? null : name,

@@ -1,7 +1,7 @@
 "use client";
 
 import L from "leaflet";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import {
   Circle,
   MapContainer,
@@ -109,6 +109,8 @@ export default function KaziMapInner({
   radiusMeters = null,
   onPick,
   height,
+  fitPoints = false,
+  hideHome = false,
 }: {
   theme?: Theme;
   home: { lat: number; lng: number };
@@ -117,9 +119,21 @@ export default function KaziMapInner({
   radiusMeters?: number | null;
   onPick?: (id: string) => void;
   height: number;
+  /** Frame every point rather than centring on `home`. */
+  fitPoints?: boolean;
+  /** No house marker: for maps of other people, not "you". */
+  hideHome?: boolean;
 }) {
   const p = palette(theme);
-  const center: [number, number] = [home.lat, home.lng];
+  // Stable between renders with the same data, so the view is not reset
+  // (and the person's panning undone) on every re-render.
+  const center = useMemo<[number, number]>(() => [home.lat, home.lng], [home.lat, home.lng]);
+  const pointsKey = points.map((q) => `${q.lat},${q.lng}`).join("|");
+  const fit = useMemo<[number, number][] | null>(
+    () => route ?? (fitPoints && points.length > 1 ? points.map((q) => [q.lat, q.lng] as [number, number]) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [route, fitPoints, pointsKey],
+  );
 
   return (
     <div className={theme === "dark" ? "kz-map-dark" : "kz-map-light"} style={{ height }}>
@@ -136,9 +150,9 @@ export default function KaziMapInner({
           attribution="&copy; OpenStreetMap contributors"
           maxZoom={19}
         />
-        <ViewController center={center} fit={route} />
+        <ViewController center={center} fit={fit} />
 
-        <Marker position={center} icon={homeIcon(theme)} interactive={false} />
+        {!hideHome && <Marker position={center} icon={homeIcon(theme)} interactive={false} />}
 
         {radiusMeters !== null && (
           <Circle

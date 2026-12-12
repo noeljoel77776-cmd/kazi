@@ -36,6 +36,11 @@ from app.models import (
 #: An address no real person signs up with.
 TEST_EMAIL = re.compile(r"@(example\.com|test\.local)$")
 
+#: Names the automated tests sign up with. Matched only on accounts with no
+#: email and no history, so a real customer who happens to share one is safe
+#: the moment they have posted a job, bid or been paid.
+TEST_NAMES = {"Rehema Mushi", "Media Test", "Registration Test", "New Person", "Test Mtumiaji"}
+
 
 async def main(dry_run: bool = False) -> None:
     async with SessionLocal() as db:
@@ -43,7 +48,9 @@ async def main(dry_run: bool = False) -> None:
         removed = 0
 
         for user in users:
-            looks_like_a_test = bool(user.email and TEST_EMAIL.search(user.email))
+            looks_like_a_test = bool(user.email and TEST_EMAIL.search(user.email)) or (
+                not user.email and user.full_name in TEST_NAMES
+            )
             if not looks_like_a_test:
                 continue
 
@@ -53,12 +60,18 @@ async def main(dry_run: bool = False) -> None:
             bids = await db.scalar(
                 select(func.count()).select_from(Bid).where(Bid.worker_user_id == user.id)
             )
-            if jobs or bids:
-                print(f"  keeping {user.email} — it has history")
+            worked = await db.scalar(
+                select(func.count())
+                .select_from(Job)
+                .join(WorkerProfile, WorkerProfile.id == Job.worker_id)
+                .where(WorkerProfile.user_id == user.id)
+            )
+            if jobs or bids or worked:
+                print(f"  keeping {user.email or user.phone} — it has history")
                 continue
 
             if dry_run:
-                print(f"  would remove {user.email}")
+                print(f"  would remove {user.full_name} {user.email or user.phone}")
                 removed += 1
                 continue
 

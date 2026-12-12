@@ -56,8 +56,9 @@ void main() {
 
   setUp(() async => TokenStore().clear());
 
-  testWidgets('a worker opens Jobs and lands on nearby work they can take',
-      (tester) async {
+  testWidgets('a worker opens Jobs and lands on nearby work they can take', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 

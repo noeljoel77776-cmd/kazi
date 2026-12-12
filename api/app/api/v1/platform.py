@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.core.deps import AdminUser, DbSession
 from app.schemas import FeaturesOut, FeaturesUpdate
-from app.services import audit, features
+from app.services import audit, features, rules
 
 router = APIRouter(tags=["platform"])
 
@@ -20,6 +20,13 @@ async def current_features(db: DbSession) -> FeaturesOut:
     """
     current = await features.load(db)
     return FeaturesOut(features=current.values)
+
+
+@router.get("/platform/notice")
+async def site_notice(db: DbSession) -> dict:
+    """The banner an administrator set for everyone, or an empty message."""
+    current = await rules.load(db)
+    return {"message": current.notice, "tone": current.notice_tone}
 
 
 @router.put("/admin/features", response_model=FeaturesOut)

@@ -42,8 +42,61 @@ export interface User {
   locale: string;
   phone_verified: boolean;
   initials: string;
-  status: "active" | "suspended" | "deactivated";
+  status: "active" | "suspended" | "pending_review" | "deleted";
   suspended_reason: string | null;
+  /** Signed and short-lived. Null when they have not set a picture. */
+  avatar_url: string | null;
+  /**
+   * The registration check. Anything but "approved" means the account can
+   * browse but not hire or work; staff are exempt.
+   */
+  identity_status: IdentityStatus;
+  /** Why a registration was rejected. */
+  identity_note: string | null;
+  /** Chosen at registration: "hire" (task provider) or "work" (worker). */
+  intent: "hire" | "work" | null;
+}
+
+export type IdentityStatus = "unsubmitted" | "pending" | "approved" | "rejected";
+
+export type CitizenshipDocument = "national_id" | "passport" | "voter_id" | "birth_certificate";
+
+/** One registration submission: citizenship document and home location. */
+export interface Registration {
+  id: string;
+  user_id: string;
+  intent: "hire" | "work";
+  document_type: CitizenshipDocument;
+  document_number: string | null;
+  lat: number;
+  lng: number;
+  gps_lat: number | null;
+  gps_lng: number | null;
+  accuracy_m: number | null;
+  place_label: string | null;
+  status: IdentityStatus;
+  review_note: string | null;
+  submitted_at: string;
+  decided_at: string | null;
+  document_url: string | null;
+  document_content_type: string | null;
+  user_name: string | null;
+  user_phone: string | null;
+}
+
+/**
+ * An uploaded photo or document.
+ *
+ * `url` is a path under the API root, signed and good for a few minutes. It
+ * comes fresh with every response that carries it, so it is rendered, never
+ * stored.
+ */
+export interface Media {
+  id: string;
+  kind: "job_photo" | "verification_document" | "avatar";
+  content_type: string;
+  byte_size: number;
+  url: string;
 }
 
 export interface Address {
@@ -108,6 +161,23 @@ export interface Offer {
   eta_minutes: number;
   expires_at: string;
   seconds_remaining: number;
+  /** The customer chose this worker by name: a hire request, not dispatch. */
+  direct: boolean;
+  /** The whole answer window, for drawing the countdown as a share of it. */
+  window_seconds: number;
+  task: string;
+  description: string;
+  service_name: string;
+  service_slug: string;
+  estimated_duration: string | null;
+  scheduled_for: string | null;
+  customer_name: string;
+  customer_since: string | null;
+  customer_jobs: number;
+  area: string;
+  lat: number | null;
+  lng: number | null;
+  photo_count: number;
 }
 
 export interface WorkerSkill {
@@ -126,11 +196,31 @@ export interface PriceItem {
   unit: string;
 }
 
+/** How many jobs a worker took, finished and did not finish; how often reported. */
+export interface WorkerRecord {
+  taken: number;
+  completed: number;
+  not_completed: number;
+  cancelled_by_worker: number;
+  no_shows: number;
+  in_progress: number;
+  reports: number;
+  member_since: string;
+}
+
 export interface Worker {
+  /** On the worker's own profile page only. */
+  record?: WorkerRecord | null;
+  /**
+   * "active" (available and heard from in the last few minutes), "available"
+   * (switched on, not seen lately), "on_a_job" or "offline".
+   */
+  presence?: "active" | "available" | "on_a_job" | "offline";
   id: string;
   user_id: string;
   name: string;
   initials: string;
+  avatar_url: string | null;
   headline: string;
   bio: string | null;
   verification: VerificationLevel | null;
@@ -142,6 +232,8 @@ export interface Worker {
   on_time_rate: number;
   repeat_customer_rate: number;
   skills: WorkerSkill[];
+  /** How far they travel for work, in km. */
+  service_radius_km?: number | null;
   price_items: PriceItem[];
   lat: number;
   lng: number;
@@ -157,6 +249,14 @@ export interface JobEvent {
 }
 
 export interface Job {
+  /** Once cancelled: why, and who did it. */
+  cancel_reason?: string | null;
+  cancelled_by?: "customer" | "worker" | "staff" | null;
+  /** A place in a team request. */
+  group_id?: string | null;
+  group_title?: string | null;
+  group_places?: number | null;
+  group_places_left?: number | null;
   id: string;
   reference: string;
   status: JobStatus;
@@ -170,7 +270,7 @@ export interface Job {
   agreed_price: number | null;
   scheduled_for: string;
   address: Address;
-  photos: string[];
+  photos: Media[];
   customer_id: string;
   customer_name: string;
   worker: Worker | null;
@@ -281,4 +381,105 @@ export interface AuditEntry {
   entity_id: string | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+}
+
+/** A worker's request to be verified, as its owner and staff see it. */
+export interface VerificationRequest {
+  id: string;
+  worker_id: string;
+  worker_name: string;
+  level: VerificationLevel;
+  status: "pending" | "approved" | "rejected" | "info_requested";
+  review_notes: string | null;
+  documents: Media[];
+  submitted_at: string;
+  decided_at: string | null;
+}
+
+/** One page of History, plus what the filter bar shows about all of it. */
+export interface HistoryPage {
+  items: Job[];
+  /** Jobs matching every filter, not just the ones loaded. */
+  total: number;
+  /** Per status chip: all, done, cancelled, disputed. */
+  counts: Record<string, number>;
+  /** What the matching, not-cancelled jobs came to. */
+  value: number;
+  /** Every service in this person's History, for the service picker. */
+  services: { slug: string; name_en: string; name_sw: string }[];
+  next_offset: number | null;
+}
+
+/** A listed reason for cancelling a job. */
+export interface CancelReason {
+  code: string;
+  label_en: string;
+  label_sw: string;
+  /** "Something else": a few words are required. */
+  needs_note: boolean;
+}
+
+/** What a customer has spent on KAZI, and what they still owe. */
+export interface Spending {
+  currency: string;
+  total: number;
+  this_month: number;
+  last_month: number;
+  jobs_paid: number;
+  average: number;
+  refunded: number;
+  by_service: { slug: string; name_en: string; name_sw: string; total: number; jobs: number }[];
+  by_month: { month: string; total: number }[];
+  to_pay: { job_id: string; task: string; reference: string; amount: number; completed_at: string | null }[];
+  to_pay_total: number;
+  recent: { job_id: string; task: string; service_en: string; service_sw: string; amount: number; status: string; date: string }[];
+}
+
+/** A team request: several people, one request. */
+export interface TeamRequest {
+  id: string;
+  reference: string;
+  title: string;
+  description: string;
+  address: string | null;
+  scheduled_for: string | null;
+  places: number;
+  filled: number;
+  open: number;
+  cancelled: number;
+  roles: {
+    role: number;
+    task: string;
+    service_slug: string;
+    service_en: string;
+    service_sw: string;
+    budget_min: number;
+    budget_max: number;
+    estimated_duration: string;
+    places: number;
+    filled: number;
+    slots: { job_id: string; slot: number; status: JobStatus; agreed_price: number | null; worker: Worker | null }[];
+    offers: (Bid & { job_id: string })[];
+  }[];
+}
+
+/** How someone pays KAZI: per job, or by a monthly plan (KAZI Plus / KAZI Pro). */
+export interface Billing {
+  role: "customer" | "worker";
+  fee_rate: number;
+  plan: { code: string; name: string; price: number; prices: { week: number; month: number }; break_even: number };
+  trial_days: number;
+  fees_last_30_days: number;
+  current: {
+    plan: string;
+    name: string;
+    price: number;
+    cycle: "week" | "month";
+    trial: boolean;
+    auto_renew: boolean;
+    renews_or_ends_at: string;
+    started_at: string;
+    payment_method_id: string | null;
+  } | null;
+  charges: { amount: number; status: "paid" | "failed"; date: string }[];
 }

@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../data/api_client.dart';
 import '../../state/providers.dart';
 import '../../widgets/common.dart';
+import '../../widgets/language_toggle.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
@@ -49,7 +50,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       final result = provider == 'apple'
           ? await SocialSignIn.apple()
           : await SocialSignIn.google();
-      await ref.read(sessionProvider.notifier).signInWithProvider(
+      await ref
+          .read(sessionProvider.notifier)
+          .signInWithProvider(
             provider: provider,
             idToken: result.idToken,
             fullName: result.fullName,
@@ -91,7 +94,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _error = null;
     });
     try {
-      await ref.read(sessionProvider.notifier).signIn(_normalisedPhone, _code.text.trim());
+      await ref
+          .read(sessionProvider.notifier)
+          .signIn(_normalisedPhone, _code.text.trim());
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -107,23 +112,31 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
+          padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text('KAZI', style: display(40, weight: 800, color: c.brand, height: 1)),
+                  Text(
+                    'KAZI',
+                    style: display(40, weight: 800, color: c.brand, height: 1),
+                  ),
                   const SizedBox(width: 8),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Container(
                       width: 8,
                       height: 8,
-                      decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                        color: c.accent,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
+                  const Spacer(),
+                  const LanguageToggle(),
                 ],
               ),
               const SizedBox(height: 28),
@@ -135,13 +148,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                _codeStep ? '${S.otpSentTo(lang)} $_normalisedPhone' : S.phoneBody(lang),
+                _codeStep
+                    ? '${S.otpSentTo(lang)} $_normalisedPhone'
+                    : S.phoneBody(lang),
                 style: sans(14.5, color: c.ink2, height: 1.6),
               ),
               const SizedBox(height: 24),
 
               if (!_codeStep) ...[
-                Text(S.phoneLabel(lang), style: sans(13, weight: 700, color: c.ink)),
+                Text(
+                  S.phoneLabel(lang),
+                  style: sans(13, weight: 700, color: c.ink),
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _phone,
@@ -153,14 +171,20 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     hintText: '712 345 678',
                     prefixIcon: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
-                      child: Text('+255', style: sans(16, weight: 700, color: c.ink2)),
+                      child: Text(
+                        '+255',
+                        style: sans(16, weight: 700, color: c.ink2),
+                      ),
                     ),
                     prefixIconConstraints: const BoxConstraints(minWidth: 0),
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 18),
-                Text(S.yourName(lang), style: sans(13, weight: 700, color: c.ink)),
+                Text(
+                  S.yourName(lang),
+                  style: sans(13, weight: 700, color: c.ink),
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _name,
@@ -193,7 +217,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     LengthLimitingTextInputFormatter(4),
                   ],
                   textAlign: TextAlign.center,
-                  style: sans(32, weight: 800, color: c.ink).copyWith(letterSpacing: 12),
+                  style: sans(
+                    32,
+                    weight: 800,
+                    color: c.ink,
+                  ).copyWith(letterSpacing: 12),
                   decoration: const InputDecoration(hintText: '0000'),
                   onChanged: (_) => setState(() {}),
                 ),
@@ -206,27 +234,39 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 onPressed: _busy
                     ? null
                     : _codeStep
-                        ? (_code.text.length == 4 ? _verify : null)
-                        : (_phone.text.replaceAll(RegExp(r'\D'), '').length >= 9
-                            ? _sendCode
-                            : null),
+                    ? (_code.text.length == 4 ? _verify : null)
+                    : (_phone.text.replaceAll(RegExp(r'\D'), '').length >= 9
+                          ? _sendCode
+                          : null),
                 child: _busy
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
                       )
                     : Text(_codeStep ? S.verify(lang) : S.sendCode(lang)),
               ),
 
-              if (_codeStep)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _codeStep = false;
-                    _error = null;
-                  }),
-                  child: Text(S.back(lang), style: sans(14, weight: 700, color: c.ink2)),
+              if (_codeStep) ...[
+                const SizedBox(height: 6),
+                // Centred under the button it belongs to; left-aligned it sat
+                // a button-padding in from the edge everything else shares.
+                Center(
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _codeStep = false;
+                      _error = null;
+                    }),
+                    child: Text(
+                      S.back(lang),
+                      style: sans(14, weight: 700, color: c.ink2),
+                    ),
+                  ),
                 ),
+              ],
 
               // Offered on the phone step only: part-way through entering a
               // code is the wrong moment to be shown another way in.
@@ -250,7 +290,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 if (SocialSignIn.appleAvailable) ...[
                   _SocialButton(
                     icon: Icons.apple,
-                    label: const TP('Continue with Apple', 'Endelea na Apple')(lang),
+                    label: const TP('Continue with Apple', 'Endelea na Apple')(
+                      lang,
+                    ),
                     // Apple asks for its button in black on a light background
                     // and white on a dark one.
                     background: context.isDark ? Colors.white : Colors.black,
@@ -262,7 +304,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
                 _SocialButton(
                   icon: Icons.account_circle_outlined,
-                  label: const TP('Continue with Google', 'Endelea na Google')(lang),
+                  label: const TP('Continue with Google', 'Endelea na Google')(
+                    lang,
+                  ),
                   background: c.surface,
                   foreground: c.ink,
                   border: c.line,

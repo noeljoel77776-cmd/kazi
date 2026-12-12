@@ -5,11 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.core.deps import AgentUser, CurrentUser, DbSession
+from app.core.deps import AdminUser, CurrentUser, DbSession
 from app.models import Job, JobEvent, Payment, PaymentMethod, PaymentTransaction, Settlement
 from app.models.enums import JobStatus, NotificationChannel, PaymentStatus
 from app.schemas import PayIn, PaymentOut, PaymentQuote
-from app.services import audit, notifications
+from app.services import audit, billing, notifications, realtime, rules
 from app.services.payments import sandbox  # noqa: F401  (registers the provider)
 from app.services.payments.base import get_provider
 
@@ -17,7 +17,8 @@ router = APIRouter(prefix="/jobs/{job_id}/payment", tags=["payments"])
 
 
 def platform_fee(amount: int) -> int:
-    return round(amount * settings.platform_fee_rate)
+    """At the rate an administrator set; callers load the rules first."""
+    return round(amount * rules.cached().platform_fee_rate)
 
 
 async def _load(db, job_id: str) -> Job:
@@ -34,10 +35,19 @@ async def quote(job_id: str, user: CurrentUser, db: DbSession) -> PaymentQuote:
     job = await _load(db, job_id)
     if job.customer_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your job")
+    await rules.load(db)
     amount = job.agreed_price or job.budget_max
-    fee = platform_fee(amount)
+    customer_fee, _ = await billing.job_fees(
+        db, customer_id=job.customer_id, worker_user_id=job.worker.user_id if job.worker else None, amount=amount
+    )
+    await db.commit()
+    # Customers pay the job price and nothing more.
     return PaymentQuote(
-        amount=amount, platform_fee=fee, total=amount + fee, currency=settings.currency
+        amount=amount,
+        platform_fee=customer_fee,
+        total=amount + customer_fee,
+        currency=settings.currency,
+        plan=None,
     )
 
 
@@ -52,6 +62,7 @@ async def pay(job_id: str, payload: PayIn, user: CurrentUser, db: DbSession) -> 
     job = await _load(db, job_id)
     if job.customer_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Not your job")
+    await rules.load(db)
     if job.status is not JobStatus.PAYMENT_PENDING:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This job is not awaiting payment"
@@ -67,14 +78,18 @@ async def pay(job_id: str, payload: PayIn, user: CurrentUser, db: DbSession) -> 
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Payment method not found")
 
     amount = job.agreed_price or job.budget_max
-    fee = platform_fee(amount)
+    # Each side's fee, waived for whoever is on a monthly plan.
+    fee, commission = await billing.job_fees(
+        db, customer_id=job.customer_id, worker_user_id=job.worker.user_id if job.worker else None, amount=amount
+    )
     provider = get_provider(method.provider)
 
     payment = job.payment or Payment(
         job_id=job.id,
         amount=amount,
-        platform_fee=fee,
-        worker_payout=amount - fee,
+        platform_fee=fee + commission,
+        customer_fee=fee,
+        worker_payout=amount - commission,
         provider=provider.name,
         currency=settings.currency,
     )
@@ -128,12 +143,22 @@ async def pay(job_id: str, payload: PayIn, user: CurrentUser, db: DbSession) -> 
 
     job.status = JobStatus.PAID
     db.add(JobEvent(job_id=job.id, status=JobStatus.PAID, actor_id=user.id, note="Payment captured"))
+    # Every open app on this job hears it now — the customer's other phone,
+    # the worker's — instead of showing "payment pending" until reopened.
+    await realtime.publish(
+        db,
+        [job.customer_id, job.worker.user_id if job.worker is not None else None],
+        "job",
+        job_id=job.id,
+        status=JobStatus.PAID.value,
+    )
 
     if job.worker is not None:
         await notifications.notify(
             db,
             user_id=job.worker.user_id,
             title="Payment received",
+            sw=("Malipo yamepokelewa", f"TSh {payment.worker_payout:,} zitalipwa kwako kwa {job.task}."),
             body=f"TSh {payment.worker_payout:,} will be settled to you for {job.task}.",
             channels=(NotificationChannel.IN_APP, NotificationChannel.PUSH),
             data={"job_id": job.id},
@@ -164,8 +189,9 @@ async def get_payment(job_id: str, user: CurrentUser, db: DbSession) -> Payment:
 
 
 @router.post("/refund", response_model=PaymentOut)
-async def refund(job_id: str, agent: AgentUser, db: DbSession) -> Payment:
-    """Refunds a captured payment. Restricted to agents and admins."""
+async def refund(job_id: str, agent: AdminUser, db: DbSession) -> Payment:
+    """Refunds a captured payment. Administrators only: money leaving KAZI is
+    an admin decision, as in the console's dispute flow."""
     job = await _load(db, job_id)
     if job.payment is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No payment for this job")

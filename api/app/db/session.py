@@ -8,6 +8,11 @@ engine = create_async_engine(
     settings.database_url,
     echo=False,
     pool_pre_ping=True,
+    pool_size=settings.db_pool_size,
+    max_overflow=settings.db_max_overflow,
+    # Fail fast when the pool is exhausted rather than queueing for half a
+    # minute; a 503 the app retries beats a request that never returns.
+    pool_timeout=settings.db_pool_timeout,
 )
 
 SessionLocal = async_sessionmaker(

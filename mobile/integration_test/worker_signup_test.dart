@@ -6,6 +6,9 @@
 // the moment they were written. Every worker in the system came from the seed
 // script. This covers the path a real person takes.
 
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +35,7 @@ Future<void> signIn(WidgetTester tester, String phone) async {
   // The name field sits on the phone step and only matters for a new account.
   final fields = find.byType(TextField);
   if (fields.evaluate().length > 1) {
-    await tester.enterText(fields.at(1), 'Rehema Mushi');
+    await tester.enterText(fields.at(1), 'Signup Test App');
     await tester.pump();
   }
 
@@ -65,8 +68,11 @@ Finder either(List<String> labels) {
 /// `scrollUntilVisible` cannot be used for these: it wants a finder matching
 /// exactly one widget, and evaluating `.first` on something a lazy list has
 /// not built yet throws before any scrolling happens.
-Future<void> scrollTo(WidgetTester tester, Finder finder,
-    {int maxDrags = 12}) async {
+Future<void> scrollTo(
+  WidgetTester tester,
+  Finder finder, {
+  int maxDrags = 12,
+}) async {
   for (var i = 0; i < maxDrags; i++) {
     if (finder.evaluate().isNotEmpty) return;
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
@@ -80,8 +86,11 @@ Future<void> scrollTo(WidgetTester tester, Finder finder,
 /// Pumps until one of [labels] is on screen. The service list arrives from the
 /// API after the screen builds, so anything that touches a chip has to wait
 /// for it rather than assume the first frame is the final one.
-Future<Finder> waitFor(WidgetTester tester, List<String> labels,
-    {int seconds = 15}) async {
+Future<Finder> waitFor(
+  WidgetTester tester,
+  List<String> labels, {
+  int seconds = 15,
+}) async {
   for (var i = 0; i < seconds * 5; i++) {
     for (final l in labels) {
       if (find.text(l).evaluate().isNotEmpty) return find.text(l);
@@ -91,17 +100,111 @@ Future<Finder> waitFor(WidgetTester tester, List<String> labels,
   throw StateError('none of $labels appeared within ${seconds}s');
 }
 
+final _http = Dio(
+  BaseOptions(
+    baseUrl: 'http://127.0.0.1:4000/api/v1',
+    validateStatus: (_) => true,
+  ),
+);
+
+Options _auth(String token) =>
+    Options(headers: {'authorization': 'Bearer $token'});
+
+Future<String> _adminToken() async =>
+    (await _http.post(
+          '/auth/password',
+          data: {'email': 'neema@kazi.co.tz', 'password': 'kazi-admin-2026'},
+        )).data['access_token']
+        as String;
+
+/// Does what a new person does with a camera and an administrator does with
+/// the review queue: registers the account and approves it. The registration
+/// screen itself is covered by onboarding_test; this test is about what comes
+/// after. Returns the account id, for closing it at the end.
+Future<String> _registerAndApprove(String phone) async {
+  final start = await _http.post(
+    '/auth/phone/start',
+    data: {'phone': '+255$phone', 'full_name': 'Signup Test App'},
+  );
+  final token =
+      (await _http.post(
+            '/auth/phone/verify',
+            data: {'phone': '+255$phone', 'code': start.data['dev_code']},
+          )).data['access_token']
+          as String;
+  final png = Uint8List.fromList([
+    0x89,
+    0x50,
+    0x4E,
+    0x47,
+    0x0D,
+    0x0A,
+    0x1A,
+    0x0A,
+    ...List.filled(512, 0),
+  ]);
+  final media = await _http.post(
+    '/media',
+    options: _auth(token),
+    data: FormData.fromMap({
+      'kind': 'verification_document',
+      'file': MultipartFile.fromBytes(png, filename: 'id.png'),
+    }),
+  );
+  await _http.post(
+    '/me/registration',
+    options: _auth(token),
+    data: {
+      'intent': 'work',
+      'document_type': 'national_id',
+      'document_media_id': media.data['id'],
+      'lat': -6.7719,
+      'lng': 39.2652,
+      'gps_lat': -6.772,
+      'gps_lng': 39.265,
+      'accuracy_m': 12,
+    },
+  );
+  final me =
+      (await _http.get('/auth/me', options: _auth(token))).data['id'] as String;
+  final admin = await _adminToken();
+  final queue =
+      (await _http.get(
+            '/admin/registrations',
+            queryParameters: {'status': 'pending'},
+            options: _auth(admin),
+          )).data
+          as List;
+  final reg = queue.firstWhere((r) => r['user_id'] == me);
+  await _http.post(
+    '/admin/registrations/${reg['id']}/approve',
+    options: _auth(admin),
+  );
+  return me;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() async => TokenStore().clear());
 
-  testWidgets('someone with no worker profile can register and go on duty',
-      (tester) async {
+  testWidgets('someone with no worker profile can register and go on duty', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 
-    await signIn(tester, freshPhone());
+    final phone = freshPhone();
+    final accountId = await _registerAndApprove(phone);
+    // Closed at the end whatever happens, so runs do not pile up test workers.
+    addTearDown(() async {
+      await _http.delete(
+        '/admin/people/$accountId',
+        options: _auth(await _adminToken()),
+      );
+    });
+
+    await signIn(tester, phone);
     expect(find.byType(NavigationBar), findsOneWidget);
 
     // Account → Working. Offered to everyone: a customer today is a plausible

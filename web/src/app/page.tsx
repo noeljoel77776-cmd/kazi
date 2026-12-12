@@ -1,31 +1,43 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { PaymentDue, useSpending } from "@/components/SpendingPanel";
+import { foldTeams, JobOrTeam } from "@/components/TeamCard";
 import { useCallback, useEffect, useState } from "react";
-import { Icon, SEARCH, Sparkle } from "@/components/Icon";
-import { Card, InverseButton, PrimaryButton } from "@/components/ui";
-import { Faq } from "@/components/Faq";
+import { Icon, SEARCH } from "@/components/Icon";
 import { JobCard } from "@/components/JobCard";
-import { Partners } from "@/components/Partners";
+import { Landing } from "@/components/Landing";
 import { WorkerCard } from "@/components/WorkerCard";
 import { YourDesk } from "@/components/YourDesk";
 import { api } from "@/lib/api";
+import { saveDraft } from "@/lib/draft";
 import { C } from "@/lib/copy";
 import { tsh } from "@/lib/domain";
-import { serviceName, STATUS_LABEL, statusTone } from "@/lib/labels";
+import { serviceName } from "@/lib/labels";
 import { useCustomerLocation } from "@/lib/location";
 import { useSession, useT } from "@/lib/session";
 import type { Job, Service, Worker } from "@/lib/types";
 
+const LiveMap = dynamic(() => import("@/components/landing/LandingMaps").then((m) => m.LiveMap), {
+  ssr: false,
+  loading: () => <div className="h-full w-full bg-surface2" />,
+});
+
 export default function HomePage() {
-  const { user, lang, loading } = useSession();
+  const { user, lang, loading, isWorker } = useSession();
   const { coords, ready: locationReady } = useCustomerLocation();
   const t = useT();
 
   const [services, setServices] = useState<Service[]>([]);
   const [nearby, setNearby] = useState<Worker[]>([]);
+  const [allNearby, setAllNearby] = useState<Worker[]>([]);
+  const [ask, setAsk] = useState("");
+  const router = useRouter();
   const [active, setActive] = useState<Job[]>([]);
   const [unreachable, setUnreachable] = useState(false);
+  const spending = useSpending(!!user && !isWorker);
 
   const load = useCallback(async () => {
     if (!user || !locationReady) return;
@@ -44,6 +56,7 @@ export default function HomePage() {
         .workers({ lat: coords.lat, lng: coords.lng })
         .catch(() => []);
       setNearby(workers.slice(0, 3));
+      setAllNearby(workers);
     } catch {
       setUnreachable(true);
     }
@@ -57,12 +70,99 @@ export default function HomePage() {
   if (!user) return <Landing />;
 
   return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="font-display text-2xl font-bold tracking-[-0.02em] sm:text-3xl">
-          {t(["Hello", "Habari"] as const)}, {user.full_name.split(" ")[0]}
-        </h1>
-      </header>
+    <div className="flex flex-col gap-10">
+      <section className="relative overflow-hidden rounded-[28px] border border-line bg-surface shadow-[var(--shadow)]">
+        <div className="absolute inset-0 md:left-[40%]">
+          <LiveMap
+            points={allNearby
+              .filter((w) => w.availability === "available")
+              .map((w, i) => ({
+                id: w.id,
+                lat: w.lat,
+                lng: w.lng,
+                label: w.headline,
+                tag: i < 3 && w.skills[0] ? `${w.name.split(" ")[0]} · ${w.skills[0].name_en}` : undefined,
+              }))}
+            center={[coords.lat, coords.lng + 0.006]}
+            zoom={15}
+          />
+        </div>
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,var(--surface)_0%,var(--surface)_40%,color-mix(in_srgb,var(--surface)_70%,transparent)_56%,transparent_80%)] max-md:bg-[color-mix(in_srgb,var(--surface)_90%,transparent)]" />
+
+        <div className="relative max-w-xl p-6 sm:p-10">
+          <p className="font-sans text-[14px] font-semibold text-ink3">{t(greeting())}</p>
+          <h1 className="mt-1 font-display text-[32px] font-extrabold leading-[1.1] tracking-[-0.035em] text-ink sm:text-[42px]">
+            {t(["Hello", "Habari"] as const)}, {user.full_name.split(" ")[0]}
+          </h1>
+          <p className="mt-3 font-sans text-[16px] font-medium text-ink2">
+            {t(["What needs doing today?", "Nini kifanyike leo?"] as const)}{" "}
+            <span className="font-semibold text-brand">
+              {allNearby.filter((w) => w.availability === "available").length}{" "}
+              {t(["workers are free near you.", "wafanyakazi wako huru karibu nawe."] as const)}
+            </span>
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ask.trim()) saveDraft(ask.trim());
+              router.push("/jobs/new");
+            }}
+            className="mt-6 flex items-center gap-2 rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow)] transition-[border-color,box-shadow] focus-within:border-brand focus-within:shadow-[var(--shadow),var(--ring)]"
+          >
+            <Icon d={SEARCH} size={19} width={2.3} className="ml-3 flex-none text-ink3" />
+            <input
+              value={ask}
+              onChange={(e) => setAsk(e.target.value)}
+              placeholder={t(["Describe the job in your own words…", "Eleza kazi kwa maneno yako…"] as const)}
+              aria-label={t(["Describe the job", "Eleza kazi"] as const)}
+              className="min-w-0 flex-1 bg-transparent py-3 font-sans text-[15.5px] font-medium text-ink outline-none placeholder:text-ink3"
+            />
+            <button
+              type="submit"
+              className="kz-btn kz-btn-primary min-h-[48px] rounded-xl px-5"
+            >
+              <span className="hidden sm:inline">{t(["Get a price", "Pata bei"] as const)}</span>
+              <Icon d="M5 12h13M13 6l6 6-6 6" size={17} width={2.4} />
+            </button>
+          </form>
+
+          {services.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {services.slice(0, 5).map((s) => (
+                <Link
+                  key={s.id}
+                  href={`/jobs/new?service=${s.slug}`}
+                  className="flex items-center gap-[7px] rounded-full border border-line bg-surface px-3 py-[7px] font-sans text-[13px] font-semibold text-ink2 no-underline transition-colors hover:border-brand hover:text-brand hover:no-underline"
+                >
+                  <Icon d={s.icon_path} size={14} width={2} />
+                  {serviceName(s, lang)}
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {user.intent === "work" && !isWorker && user.identity_status === "approved" && (
+        <Link
+          href="/work"
+          className="kz-lift flex items-center gap-4 rounded-2xl border border-brand/40 bg-brand-soft p-5 no-underline hover:no-underline"
+        >
+          <span className="grid h-12 w-12 flex-none place-items-center rounded-xl bg-brand text-brand-ink">
+            <Icon d="M4 7.5h16v13H4zM8 7.5V4h8v3.5M4 12h16" size={22} width={2} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-sans text-[16px] font-bold text-ink">
+              {t(["You're verified — set up your worker profile", "Umethibitishwa — weka wasifu wako wa mfanyakazi"] as const)}
+            </span>
+            <span className="block font-sans text-[14px] font-medium text-ink2">
+              {t(["Pick your services and start getting jobs near you.", "Chagua huduma zako na uanze kupata kazi karibu nawe."] as const)}
+            </span>
+          </span>
+          <Icon d="M5 12h13M13 6l6 6-6 6" size={18} width={2.4} className="flex-none text-brand" />
+        </Link>
+      )}
 
       {unreachable && (
         <p
@@ -78,49 +178,56 @@ export default function HomePage() {
 
       <YourDesk />
 
-      <Link
-        href="/jobs/new"
-        className="flex min-h-[60px] items-center gap-3 rounded-[18px] border-[1.5px] border-line bg-surface px-[18px] no-underline shadow-[var(--shadow)] hover:border-brand"
-      >
-        <Icon d={SEARCH} size={20} width={2.4} color="var(--brand)" />
-        <span className="font-sans text-[15.5px] font-semibold text-ink3">
-          {t(C.searchPlaceholder)}
-        </span>
-      </Link>
+
+      {/* Finished work still to pay for: the worker is waiting on it. */}
+      <PaymentDue spending={spending} />
 
       {active.length > 0 && (
         <section>
-          <h2 className="mb-3 font-display text-base font-bold">
-            {t(["Active jobs", "Kazi zinazoendelea"] as const)}
-          </h2>
+          <SectionHeading
+            title={t(["Active jobs", "Kazi zinazoendelea"] as const)}
+            action={
+              <Link href="/jobs" className="font-sans text-[13.5px] font-bold text-brand">
+                {t(["View all", "Zote"] as const)}
+              </Link>
+            }
+          />
           <div className="grid gap-3 sm:grid-cols-2">
-            {active.map((job) => (
-              <JobCard key={job.id} job={job} lang={lang} />
+            {foldTeams(active).map((item) => (
+              <JobOrTeam key={Array.isArray(item) ? item[0].group_id! : item.id} item={item} lang={lang} />
             ))}
           </div>
         </section>
       )}
 
-      <AssistBanner />
 
       {services.length > 0 && (
       <section>
-        <h2 className="mb-3 font-display text-base font-bold">{t(C.popularServices)}</h2>
+        <SectionHeading
+          title={t(C.popularServices)}
+          action={
+            <Link href="/jobs/new" className="font-sans text-[13.5px] font-bold text-brand">
+              {t(["All services", "Huduma zote"] as const)}
+            </Link>
+          }
+        />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {services.slice(0, 10).map((s) => (
             <Link
               key={s.id}
               href={`/workers?service=${s.slug}&view=map`}
-              className="flex flex-col items-center gap-2 rounded-2xl border border-line bg-surface p-4 no-underline shadow-[var(--shadow)] hover:border-brand"
+              className="kz-lift group flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 no-underline hover:no-underline"
             >
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-soft text-brand">
+              <span className="grid h-11 w-11 place-items-center rounded-[13px] bg-brand-soft text-brand transition-colors group-hover:bg-brand group-hover:text-brand-ink">
                 <Icon d={s.icon_path} />
               </span>
-              <span className="text-center font-sans text-[12.5px] font-bold text-ink">
-                {serviceName(s, lang)}
-              </span>
-              <span className="font-sans text-[11px] font-semibold text-ink3">
-                {t([`from ${tsh(s.base_price)}`, `kutoka ${tsh(s.base_price)}`] as const)}
+              <span>
+                <span className="block font-sans text-[14px] font-bold leading-tight text-ink">
+                  {serviceName(s, lang)}
+                </span>
+                <span className="mt-1 block font-sans text-[12px] font-semibold text-ink3">
+                  {t([`from ${tsh(s.base_price)}`, `kutoka ${tsh(s.base_price)}`] as const)}
+                </span>
               </span>
             </Link>
           ))}
@@ -129,13 +236,15 @@ export default function HomePage() {
       )}
 
       <section>
-        <div className="mb-3 flex items-baseline justify-between">
-          <h2 className="font-display text-base font-bold">{t(C.nearbyWorkers)}</h2>
-          <Link href="/workers" className="font-sans text-[13px] font-bold text-brand">
-            {t(["See all", "Zote"] as const)}
-          </Link>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <SectionHeading
+          title={t(C.nearbyWorkers)}
+          action={
+            <Link href="/workers" className="font-sans text-[13.5px] font-bold text-brand">
+              {t(["See all", "Zote"] as const)}
+            </Link>
+          }
+        />
+        <div className="grid gap-x-5 gap-y-6 pt-2 sm:grid-cols-2 lg:grid-cols-3">
           {nearby.map((w, i) => (
             <WorkerCard key={w.id} worker={w} featured={i === 0} />
           ))}
@@ -150,133 +259,27 @@ export default function HomePage() {
   );
 }
 
-function AssistBanner() {
-  const t = useT();
-  return (
-    <div className="relative overflow-hidden rounded-[20px] bg-brand p-5 shadow-[var(--shadow)] sm:p-6">
-      <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/[0.07]" />
-      <div className="absolute -bottom-10 right-4 h-24 w-24 rounded-full bg-accent/20" />
-      <span className="inline-flex items-center gap-[6px] rounded-full bg-white/[0.16] px-[10px] py-[5px] font-sans text-[10.5px] font-extrabold uppercase tracking-[0.08em] text-white">
-        <Sparkle size={11} />
-        {t(C.kaziAssist)}
-      </span>
-      <h3 className="mb-2 mt-3 max-w-sm font-display text-xl font-bold leading-[1.25] tracking-[-0.02em] text-white">
-        {t(C.assistHeadline)}
-      </h3>
-      <p className="mb-4 max-w-md font-sans text-[13.5px] font-medium leading-[1.5] text-white/80">
-        {t(C.assistBody)}
-      </p>
-      <InverseButton
-        href="/jobs/new"
-        icon={<Icon d="M12 5v14M5 12h14" size={16} width={2.6} />}
-      >
-        {t(C.postAJob)}
-      </InverseButton>
-    </div>
-  );
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 12) return ["Good morning", "Habari za asubuhi"] as const;
+  if (h < 17) return ["Good afternoon", "Habari za mchana"] as const;
+  return ["Good evening", "Habari za jioni"] as const;
 }
 
-function Landing() {
-  const t = useT();
+function SectionHeading({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-5xl">
-      <section className="py-16 text-center sm:py-24">
-        <span className="inline-flex rounded-full border border-line bg-surface px-4 py-[6px] font-sans text-[12.5px] font-bold text-ink2">
-          {t(["Dar es Salaam", "Dar es Salaam"] as const)}
-        </span>
-        <h1 className="mx-auto mt-5 max-w-3xl font-display text-[38px] font-bold leading-[1.08] tracking-[-0.035em] sm:text-[56px]">
-          <mark className="bg-brand px-2 text-brand-ink">
-            {t(["Find someone.", "Pata mtu."] as const)}
-          </mark>{" "}
-          {t(["Get it done.", "Kazi ikamilike."] as const)}
-        </h1>
-        <p className="mx-auto mt-5 max-w-xl font-sans text-[16px] font-medium leading-[1.6] text-ink2">
-          {t(C.welcomeBody)}
-        </p>
-        <div className="mx-auto mt-8 flex max-w-sm flex-col gap-3 sm:max-w-none sm:flex-row sm:justify-center">
-          <Link href="/signin" className="no-underline">
-            <span className="flex min-h-[52px] items-center justify-center rounded-full bg-brand px-8 font-sans text-[15px] font-bold text-brand-ink">
-              {t(C.getStarted)}
-            </span>
-          </Link>
-          <Link href="/signin" className="no-underline">
-            <span className="flex min-h-[52px] items-center justify-center rounded-full border border-line bg-surface px-8 font-sans text-[15px] font-bold text-ink">
-              {t(["Work on KAZI", "Fanya kazi KAZI"] as const)}
-            </span>
-          </Link>
-        </div>
-      </section>
-
-      <Partners />
-
-      <section className="py-16">
-        <h2 className="mb-10 text-center font-display text-[28px] font-bold tracking-[-0.03em] sm:text-[34px]">
-          {t(["Three steps.", "Hatua tatu."] as const)}
-        </h2>
-        <ol className="grid gap-6 sm:grid-cols-3">
-          {(
-            [
-              [
-                ["Describe the job", "Eleza kazi"],
-                [
-                  "Write one sentence in Swahili or English. KAZI Assist works out the category, the time it takes and a fair price.",
-                  "Andika sentensi moja kwa Kiswahili au Kiingereza. Msaidizi wa KAZI atapanga aina, muda na bei inayofaa.",
-                ],
-              ],
-              [
-                ["Choose your worker", "Chagua mfanyakazi"],
-                [
-                  "Hire the nearest available worker instantly, or take bids and compare price, rating and distance side by side.",
-                  "Ajiri mfanyakazi wa karibu mara moja, au pokea bei na ulinganishe bei, nyota na umbali.",
-                ],
-              ],
-              [
-                ["Pay when it's done", "Lipa ikikamilika"],
-                [
-                  "KAZI holds your money until you confirm the work is finished. Then you rate each other.",
-                  "KAZI hushikilia pesa yako hadi uthibitishe kazi imekamilika. Kisha mnakadiriana.",
-                ],
-              ],
-            ] as const
-          ).map(([title, body], i) => (
-            <li key={title[0]} className="rounded-2xl border border-line bg-surface p-6">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-soft font-display text-[15px] font-extrabold text-brand">
-                {i + 1}
-              </span>
-              <h3 className="mt-4 font-sans text-[16px] font-bold text-ink">
-                {t(title)}
-              </h3>
-              <p className="mt-2 font-sans text-[13.5px] font-medium leading-[1.6] text-ink2">
-                {t(body)}
-              </p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <Faq />
-
-      <section className="mb-8 rounded-3xl bg-brand px-6 py-14 text-center">
-        <h2 className="mx-auto max-w-lg font-display text-[28px] font-bold leading-[1.2] tracking-[-0.03em] text-white sm:text-[34px]">
-          {t([
-            "Someone nearby can do it today.",
-            "Kuna mtu karibu anaweza kuifanya leo.",
-          ] as const)}
-        </h2>
-        <InverseButton href="/signin" className="mt-7 min-h-[52px] px-8">
-          {t(C.postAJob)}
-        </InverseButton>
-      </section>
+    <div className="mb-4 flex items-baseline justify-between gap-4">
+      <h2 className="font-display text-[21px] font-bold tracking-[-0.025em] text-ink">{title}</h2>
+      {action}
     </div>
   );
 }
 
 function Skeleton() {
   return (
-    <div className="flex flex-col gap-4 py-8">
-      <div className="kz-shimmer h-8 w-48 rounded-lg" />
-      <div className="kz-shimmer h-[60px] rounded-2xl" />
-      <div className="kz-shimmer h-40 rounded-2xl" />
+    <div className="flex flex-col gap-6 py-2">
+      <div className="kz-shimmer h-[240px] rounded-[28px]" />
+      <div className="kz-shimmer h-40 rounded-[28px]" />
     </div>
   );
 }

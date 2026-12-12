@@ -24,6 +24,7 @@ from app.models import (
     WorkerSkill,
 )
 from app.models.enums import (
+    IdentityStatus,
     PaymentMethodType,
     Role,
     VerificationLevel,
@@ -204,14 +205,17 @@ async def seed() -> None:
                 )
 
         customer = User(
+            identity_status=IdentityStatus.APPROVED,
             phone="+255712345678", full_name="Fatma Hamad",
             roles=[Role.CUSTOMER.value], phone_verified=True, locale="sw",
         )
         agent = User(
+            identity_status=IdentityStatus.APPROVED,
             phone="+255713000001", full_name="Asha Mrema",
             roles=[Role.AGENT.value], phone_verified=True,
         )
         admin = User(
+            identity_status=IdentityStatus.APPROVED,
             # A person, not a label: the app greets people by their first name,
             # and "Platform Admin" came out as "Hello, Platform".
             phone="+255713000002", full_name="Neema Shirima",
@@ -244,6 +248,7 @@ async def seed() -> None:
             rating, rating_count, completed, availability, price,
         ) in WORKERS:
             user = User(
+                identity_status=IdentityStatus.APPROVED,
                 phone=phone, full_name=name,
                 roles=[Role.CUSTOMER.value, Role.WORKER.value], phone_verified=True,
             )

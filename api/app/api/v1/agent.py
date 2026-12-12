@@ -12,7 +12,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.serializers import review_out
+from app.api.serializers import review_out, verification_out
+from app.api.v1.media import load as load_media
 from app.core.deps import AgentUser, DbSession
 from app.models import (
     Complaint,
@@ -25,6 +26,7 @@ from app.models import (
     WorkerProfile,
 )
 from app.models.enums import (
+    Role,
     VERIFICATION_ORDER,
     AccountStatus,
     ComplaintStatus,
@@ -40,7 +42,7 @@ from app.schemas import (
     VerificationDecisionIn,
     VerificationOut,
 )
-from app.services import audit, notifications
+from app.services import audit, notifications, suspension
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -53,20 +55,53 @@ async def verification_queue(
     agent: AgentUser,
     db: DbSession,
     status_filter: VerificationStatus = Query(default=VerificationStatus.PENDING, alias="status"),
-) -> list[VerificationRequest]:
-    rows = await db.scalars(
-        select(VerificationRequest)
-        .where(VerificationRequest.status == status_filter)
-        .order_by(VerificationRequest.submitted_at)
-        .limit(100)
+) -> list[VerificationOut]:
+    """
+    The review queue, documents included.
+
+    A queue that showed only "worker 8f3c wants to be identity verified" is not
+    a review — the documents are the thing being decided on, so they are part
+    of the response rather than a second round trip.
+    """
+    rows = list(
+        await db.scalars(
+            select(VerificationRequest)
+            .where(VerificationRequest.status == status_filter)
+            .order_by(VerificationRequest.submitted_at)
+            .limit(100)
+        )
     )
-    return list(rows)
+    if not rows:
+        return []
+
+    # One read for every document in the page, and one for the workers, rather
+    # than a pair per row.
+    refs = [ref for r in rows for ref in (r.document_refs or [])]
+    assets = {a.id: a for a in await load_media(db, refs)}
+    profiles = {
+        p.id: p
+        for p in await db.scalars(
+            select(WorkerProfile)
+            .options(selectinload(WorkerProfile.user))
+            .where(WorkerProfile.id.in_([r.worker_id for r in rows]))
+        )
+    }
+    return [
+        verification_out(
+            r,
+            documents=[assets[i] for i in (r.document_refs or []) if i in assets],
+            worker_name=(
+                profiles[r.worker_id].user.full_name if r.worker_id in profiles else ""
+            ),
+        )
+        for r in rows
+    ]
 
 
 @router.post("/verifications/{request_id}", response_model=VerificationOut)
 async def decide_verification(
     request_id: str, payload: VerificationDecisionIn, agent: AgentUser, db: DbSession
-) -> VerificationRequest:
+) -> VerificationOut:
     """
     Approves, rejects, or asks for more information.
 
@@ -117,7 +152,11 @@ async def decide_verification(
     )
     await db.commit()
     await db.refresh(request)
-    return request
+    return verification_out(
+        request,
+        documents=await load_media(db, list(request.document_refs or [])),
+        worker_name=worker.user.full_name if worker and worker.user else "",
+    )
 
 
 # --------------------------------------------------------------------------- moderation
@@ -273,15 +312,17 @@ async def suspend_user(
     target = await db.get(User, user_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
-    target.status = AccountStatus.SUSPENDED
-    target.suspended_reason = payload.reason
+    # An agent moderates customers and workers, not other staff.
+    if target.has_role(Role.ADMIN) or target.has_role(Role.AGENT):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Staff accounts are managed by an administrator")
+    result = await suspension.suspend(db, target, payload.reason)
     await audit.record(
         db,
         actor_id=agent.id,
         action="user.suspend",
         entity_type="user",
         entity_id=target.id,
-        metadata={"reason": payload.reason},
+        metadata={"reason": payload.reason, **result},
     )
     await db.commit()
     return {"id": target.id, "status": target.status.value}
@@ -292,8 +333,7 @@ async def reinstate_user(user_id: str, agent: AgentUser, db: DbSession) -> dict:
     target = await db.get(User, user_id)
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
-    target.status = AccountStatus.ACTIVE
-    target.suspended_reason = None
+    await suspension.reinstate(db, target)
     await audit.record(
         db, actor_id=agent.id, action="user.reinstate", entity_type="user", entity_id=target.id
     )

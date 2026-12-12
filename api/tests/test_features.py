@@ -20,6 +20,8 @@ async def clear():
         await db.commit()
 
 
+
+
 @pytest.mark.anyio
 async def test_everything_is_on_when_nothing_has_been_set():
     await clear()
@@ -37,6 +39,8 @@ async def test_a_switch_survives_being_read_back():
 
     async with SessionLocal() as db:
         current = await features.load(db)
+    # Shared development database: leave the switches as they were found.
+    await clear()
     assert current.enabled("web.enabled") is False
     assert current.enabled("mobile.enabled") is True, "one switch is not all of them"
 
@@ -49,6 +53,9 @@ async def test_throwing_some_switches_leaves_the_others_alone():
         await db.commit()
         current = await features.load(db)
 
+    # Shared development database: without this the web app's Jobs and
+    # Workers pages read "This page is closed" after every test run.
+    await clear()
     assert current.enabled("web.workers") is False
     assert current.enabled("web.jobs") is False
     assert current.enabled("web.enabled") is True, "the site itself stays open"
@@ -73,3 +80,45 @@ def test_every_default_is_on():
     # A switch that ships off is a feature nobody can find and nobody
     # remembers to enable.
     assert all(features.DEFAULTS.values())
+
+
+@pytest.mark.asyncio
+async def test_closing_the_web_signs_out_customers_on_the_website_only():
+    """
+    With the website switched off, the site's customers and workers are
+    refused — with a header the site acts on — while the phone apps and staff
+    carry on as normal.
+    """
+    from app.models.enums import IdentityStatus, Role
+    from tests.test_media_endpoints import auth, client
+    from tests.test_registration import cleanup, make_user
+
+    customer = await make_user(Role.CUSTOMER, status=IdentityStatus.APPROVED)
+    admin = await make_user(Role.ADMIN, status=IdentityStatus.APPROVED)
+    web = {"x-kazi-client": "web"}
+    try:
+        async with SessionLocal() as db:
+            await features.set_many(db, {"web.enabled": False})
+            await db.commit()
+        async with client() as c:
+            r = await c.get("/api/v1/me/notifications/unread", headers={**auth(customer), **web})
+            assert r.status_code == 403
+            assert r.headers["x-kazi-closed"] == "web"
+            # Signing in afresh on the website is refused too.
+            r = await c.post("/api/v1/auth/phone/start", headers=web, json={"phone": "+255700000123"})
+            assert r.status_code == 403
+            # The app is a different surface and stays open.
+            r = await c.get("/api/v1/me/notifications/unread", headers=auth(customer))
+            assert r.status_code == 200
+            # Staff are never locked out of switching it back on.
+            r = await c.get("/api/v1/me/notifications/unread", headers={**auth(admin), **web})
+            assert r.status_code == 200
+    finally:
+        async with SessionLocal() as db:
+            await features.set_many(db, {"web.enabled": True})
+            await db.commit()
+        await cleanup(customer, admin)
+
+    async with client() as c:
+        r = await c.get("/api/v1/me/notifications/unread", headers={**auth(customer), **web})
+    assert r.status_code in (200, 401)  # open again (the account is gone now)

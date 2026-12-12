@@ -19,6 +19,8 @@ export function KaziMap(props: {
   radiusMeters?: number | null;
   onPick?: (id: string) => void;
   height: number;
+  fitPoints?: boolean;
+  hideHome?: boolean;
 }) {
   return (
     <div style={{ height: props.height }} className="overflow-hidden bg-surface2">

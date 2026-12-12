@@ -41,6 +41,12 @@ async def leave_review(
     if job.status not in {JobStatus.PAID, JobStatus.COMPLETED, JobStatus.PAYMENT_PENDING}:
         raise HTTPException(status.HTTP_409_CONFLICT, "You can review once the job is finished")
 
+    # Ratings are what customers trust; a worker scoring their own work would
+    # be worth nothing. Workers can no longer post jobs, but older jobs could
+    # have one person on both sides.
+    if job.worker is not None and job.worker.user_id == job.customer_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot review yourself")
+
     if job.customer_id == user.id:
         if job.worker is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "This job had no worker")

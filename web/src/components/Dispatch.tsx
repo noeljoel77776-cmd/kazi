@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { useLiveConnected, useLiveEvent } from "@/lib/live";
+import { api } from "@/lib/api";
+import { useOffers } from "@/lib/offers";
 import { tsh } from "@/lib/domain";
 import { useT } from "@/lib/session";
 import type { Offer } from "@/lib/types";
+import { RequestCard } from "./RequestCard";
 import { Avatar, Card } from "./ui";
 
 /**
@@ -14,9 +17,11 @@ import { Avatar, Card } from "./ui";
  * The countdown runs locally off `seconds_remaining` so the number moves every
  * second without a request per tick; the parent re-polls the job for the truth.
  */
-export function DispatchStatus({ jobId }: { jobId: string }) {
+export function DispatchStatus({ jobId, onlyWhenOffered = false }: { jobId: string; onlyWhenOffered?: boolean }) {
   const t = useT();
   const [offer, setOffer] = useState<Offer | null>(null);
+  const connected = useLiveConnected();
+  const reload = useRef<() => void>(() => {});
   const [left, setLeft] = useState(0);
   const [attempts, setAttempts] = useState(0);
 
@@ -30,18 +35,28 @@ export function DispatchStatus({ jobId }: { jobId: string }) {
       if (next) setAttempts(next.rank + 1);
     };
     void load();
-    const poll = setInterval(() => void load(), 5000);
+    reload.current = () => void load();
+    // Slow while the socket is up: a worker answering is pushed as a job event.
+    const poll = setInterval(() => void load(), connected ? 30000 : 5000);
     return () => {
       cancelled = true;
       clearInterval(poll);
     };
-  }, [jobId]);
+  }, [jobId, connected]);
+  useLiveEvent(["job", "notification"], (e) => {
+    if (e.data.job_id === jobId) reload.current();
+  });
 
   useEffect(() => {
     if (left <= 0) return;
     const tick = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(tick);
   }, [left]);
+
+  if (onlyWhenOffered && !offer) return null;
+  const direct = !!offer?.direct;
+  const span = offer?.window_seconds || 45;
+  const first = offer?.worker_name.split(" ")[0] ?? "";
 
   return (
     <Card className="p-5">
@@ -51,9 +66,11 @@ export function DispatchStatus({ jobId }: { jobId: string }) {
           <span className="relative inline-flex h-3 w-3 rounded-full bg-brand" />
         </span>
         <h2 className="font-display text-[18px] font-bold tracking-[-0.015em]">
-          {offer
-            ? t(["Finding you someone", "Tunakutafutia mtu"] as const)
-            : t(["Looking nearby", "Tunatafuta karibu"] as const)}
+          {direct
+            ? t([`Waiting for ${first} to accept`, `Tunamsubiri ${first} akubali`] as const)
+            : offer
+              ? t(["Finding you someone", "Tunakutafutia mtu"] as const)
+              : t(["Looking nearby", "Tunatafuta karibu"] as const)}
         </h2>
       </div>
 
@@ -79,7 +96,7 @@ export function DispatchStatus({ jobId }: { jobId: string }) {
             </div>
             <div className="flex-none text-right">
               <p className="font-sans text-[20px] font-extrabold leading-none text-brand tabular-nums">
-                {left}s
+                {left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` : `${left}s`}
               </p>
               <p className="mt-1 font-sans text-[10.5px] font-semibold text-ink3">
                 {t(["to answer", "kujibu"] as const)}
@@ -90,12 +107,17 @@ export function DispatchStatus({ jobId }: { jobId: string }) {
           <div className="mt-4 h-[6px] overflow-hidden rounded-full bg-surface2">
             <div
               className="h-full rounded-full bg-brand transition-[width] duration-1000 ease-linear"
-              style={{ width: `${Math.min(100, (left / 45) * 100)}%` }}
+              style={{ width: `${Math.min(100, (left / span) * 100)}%` }}
             />
           </div>
 
           <p className="mt-4 font-sans text-[12.5px] font-medium leading-[1.5] text-ink3">
-            {attempts > 1
+            {direct
+              ? t([
+                  `We sent ${first} your request with the job, the area and the price. You'll get a notification the moment they answer.`,
+                  `Tumemtumia ${first} ombi lako pamoja na kazi, eneo na bei. Utapata taarifa akijibu.`,
+                ] as const)
+              : attempts > 1
               ? t([
                   `Asked ${attempts} workers so far — we move on automatically if someone can't take it.`,
                   `Tumeuliza wafanyakazi ${attempts} — tunaendelea kiotomatiki mtu asipoweza.`,
@@ -119,86 +141,38 @@ export function DispatchStatus({ jobId }: { jobId: string }) {
 }
 
 /**
- * The worker's side: an incoming job with a countdown, accept and decline.
- * Declining moves the job to the next candidate immediately.
+ * The worker's side: every request waiting on them, hire requests first.
+ * Reads the app-wide poll, so answering here also clears the header badge and
+ * the alert.
  */
-export function OfferInbox({ onChanged }: { onChanged?: () => void }) {
+export function OfferInbox({
+  onChanged,
+  idle,
+}: {
+  onChanged?: () => void;
+  /** Shown when nothing is waiting; omit to render nothing instead. */
+  idle?: React.ReactNode;
+}) {
   const t = useT();
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { offers } = useOffers();
 
-  const load = async () => {
-    const rows = await api.myOffers().catch(() => []);
-    setOffers(rows);
-  };
-
-  useEffect(() => {
-    void load();
-    const poll = setInterval(() => void load(), 5000);
-    return () => clearInterval(poll);
-  }, []);
-
-  if (offers.length === 0) return null;
-
-  const act = async (jobId: string, accept: boolean) => {
-    setBusy(jobId);
-    setError(null);
-    try {
-      if (accept) await api.acceptOffer(jobId);
-      else await api.declineOffer(jobId);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not respond");
-      await load();
-    } finally {
-      setBusy(null);
-    }
-  };
+  if (offers.length === 0) return idle ? <>{idle}</> : null;
 
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="font-display text-base font-bold">
-        {t(["Job offers", "Ofa za kazi"] as const)}
-      </h2>
-      {error && (
-        <p className="rounded-xl border border-danger bg-danger-soft p-3 font-sans text-[13px] font-semibold text-danger">
-          {error}
-        </p>
-      )}
-      {offers.map((o) => (
-        <Card key={o.id} active className="p-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <p className="font-sans text-[15px] font-bold text-ink">
-              {tsh(o.quoted_price)}
-            </p>
-            <span className="rounded-full bg-accent-soft px-[10px] py-1 font-sans text-[11.5px] font-bold text-accent-ink tabular-nums">
-              {o.seconds_remaining}s
-            </span>
-          </div>
-          <p className="mt-1 font-sans text-[12.5px] font-semibold text-ink2">
-            {o.distance_km} km · {o.eta_minutes}{" "}
-            {t(["min away", "dk mbali"] as const)}
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              onClick={() => act(o.job_id, false)}
-              disabled={busy === o.job_id}
-              className="min-h-[44px] flex-1 rounded-xl border border-line bg-surface2 font-sans text-[13.5px] font-bold text-ink2"
-            >
-              {t(["Pass", "Pitisha"] as const)}
-            </button>
-            <button
-              onClick={() => act(o.job_id, true)}
-              disabled={busy === o.job_id}
-              className="min-h-[44px] flex-[2] rounded-xl bg-brand font-sans text-[13.5px] font-bold text-brand-ink"
-            >
-              {t(["Accept job", "Kubali kazi"] as const)}
-            </button>
-          </div>
-        </Card>
-      ))}
+    <section id="requests" className="flex scroll-mt-24 flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <h2 className="font-display text-[21px] font-bold tracking-[-0.025em]">
+          {t(["Requests for you", "Maombi kwako"] as const)}
+        </h2>
+        <span className="grid h-6 min-w-6 place-items-center rounded-full bg-danger px-2 font-sans text-[12px] font-extrabold text-on-danger">
+          {offers.length}
+        </span>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {offers.map((o) => (
+          <RequestCard key={o.id} offer={o} onAnswered={onChanged} />
+        ))}
+      </div>
     </section>
   );
 }

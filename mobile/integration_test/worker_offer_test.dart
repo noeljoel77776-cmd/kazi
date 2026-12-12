@@ -44,8 +44,9 @@ void main() {
 
   setUp(() async => TokenStore().clear());
 
-  testWidgets('a worker sees an incoming job offer and can accept it',
-      (tester) async {
+  testWidgets('a worker sees an incoming job offer and can accept it', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 
@@ -57,7 +58,10 @@ void main() {
     // The offer inbox polls every five seconds; give it a couple of rounds.
     await settle(tester, seconds: 12);
 
-    final hasOffer = find.textContaining('New job for you').evaluate().isNotEmpty;
+    final hasOffer = find
+        .textContaining('New job for you')
+        .evaluate()
+        .isNotEmpty;
     if (!hasOffer) {
       // No job was pending for this worker. That is a valid state — the test
       // asserts the surface exists rather than inventing traffic.

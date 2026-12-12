@@ -31,8 +31,9 @@ void main() {
     await TokenStore().clear();
   });
 
-  testWidgets('a customer signs in and lands on a populated home screen',
-      (tester) async {
+  testWidgets('a customer signs in and lands on a populated home screen', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 

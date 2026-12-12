@@ -46,8 +46,9 @@ void main() {
 
   setUp(() async => TokenStore().clear());
 
-  testWidgets('a worker sees the customer\'s counter and can answer it',
-      (tester) async {
+  testWidgets('a worker sees the customer\'s counter and can answer it', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 
@@ -70,23 +71,38 @@ void main() {
     // Their half of the negotiation, not the bid form again.
     expect(find.byType(WorkerBidStatus), findsOneWidget);
     expect(
-      ['On the table', 'Bei iliyopo']
-          .any((t) => find.text(t).evaluate().isNotEmpty),
+      [
+        'On the table',
+        'Bei iliyopo',
+      ].any((t) => find.text(t).evaluate().isNotEmpty),
       isTrue,
       reason: 'the live number should be labelled',
     );
 
+    // Taking the customer's number is one tap away (it confirms first).
+    expect(
+      find.byKey(const Key('bid-accept-counter')),
+      findsOneWidget,
+      reason: 'a worker can accept the customer\'s counter',
+    );
+
     // And a way to move: the counter form opens with the current number in it.
-    var change = find.text('Change my price');
-    if (change.evaluate().isEmpty) change = find.text('Badili bei yangu');
-    expect(change, findsOneWidget, reason: 'it is the worker\'s turn to answer');
+    var change = find.text('Counter');
+    if (change.evaluate().isEmpty) change = find.text('Toa bei nyingine');
+    expect(
+      change,
+      findsOneWidget,
+      reason: 'it is the worker\'s turn to answer',
+    );
 
     await tester.tap(change);
     await settle(tester, seconds: 3);
 
     expect(
-      ['Your offer (TSh)', 'Bei yako (TSh)']
-          .any((t) => find.text(t).evaluate().isNotEmpty),
+      [
+        'Your offer (TSh)',
+        'Bei yako (TSh)',
+      ].any((t) => find.text(t).evaluate().isNotEmpty),
       isTrue,
       reason: 'the revise form should open',
     );

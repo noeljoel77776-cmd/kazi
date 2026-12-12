@@ -10,14 +10,16 @@ import {
   PIN,
   Sparkle,
 } from "@/components/Icon";
-import { Card, PrimaryButton, Radio, Select } from "@/components/ui";
+import { MediaPicker } from "@/components/MediaPicker";
+import { Card, EmptyState, PrimaryButton, Radio, Select } from "@/components/ui";
+import { takeDraft } from "@/lib/draft";
 import { api, ApiError } from "@/lib/api";
 import { C } from "@/lib/copy";
 import { tsh } from "@/lib/domain";
 import { serviceName } from "@/lib/labels";
 import { useCustomerLocation, useResolvedPlace } from "@/lib/location";
 import { useSession, useT } from "@/lib/session";
-import type { Address, AssistResult, Service, ServiceTask } from "@/lib/types";
+import type { Address, AssistResult, Media, Service, ServiceTask } from "@/lib/types";
 
 const EXAMPLES = [
   {
@@ -45,7 +47,7 @@ export default function NewJobPage() {
 function NewJobForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const { lang } = useSession();
+  const { lang, user, isAgent, isAdmin } = useSession();
   const t = useT();
 
   const [step, setStep] = useState<"pick" | "describe" | "review">("pick");
@@ -69,6 +71,7 @@ function NewJobForm() {
   const [budgetMax, setBudgetMax] = useState(25000);
   const [task, setTask] = useState("");
   const [duration, setDuration] = useState("2 hours");
+  const [photos, setPhotos] = useState<Media[]>([]);
 
   useEffect(() => {
     void (async () => {
@@ -82,6 +85,19 @@ function NewJobForm() {
     })();
     // Runs once; the service preselection comes from the query string.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A sentence typed on the landing page before signing in: open on the
+  // describe step with it filled in, and run Assist as soon as the catalogue
+  // is loaded so the category can be matched.
+  const [autoAnalyse, setAutoAnalyse] = useState(false);
+  useEffect(() => {
+    const draft = takeDraft();
+    if (draft) {
+      setText(draft);
+      setStep("describe");
+      setAutoAnalyse(true);
+    }
   }, []);
 
   const analyse = useCallback(async () => {
@@ -110,6 +126,13 @@ function NewJobForm() {
     }
   }, [text, services, t]);
 
+  useEffect(() => {
+    if (autoAnalyse && services.length > 0 && text) {
+      setAutoAnalyse(false);
+      void analyse();
+    }
+  }, [autoAnalyse, services, text, analyse]);
+
   async function post() {
     setBusy(true);
     setError(null);
@@ -127,6 +150,7 @@ function NewJobForm() {
           : { lat: coords.lat, lng: coords.lng, address_label: place?.label }),
         mode,
         scheduled_for: new Date(Date.now() + 3 * 3600_000).toISOString(),
+        photos: photos.map((p) => p.id),
         assist,
       });
       // Came from picking someone on the map: hand them the job directly
@@ -163,10 +187,25 @@ function NewJobForm() {
     setStep("review");
   }
 
+  if (user && !isAgent && !isAdmin && user.identity_status !== "approved") {
+    return (
+      <div className="mx-auto max-w-xl py-6">
+        <EmptyState
+          icon="M12 7.5V12l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"
+          title={t(["You can post jobs once you're verified", "Utaweza kutuma kazi ukithibitishwa"] as const)}
+          body={t([
+            "Our team is reviewing your registration. We'll notify you the moment you're approved.",
+            "Timu yetu inakagua usajili wako. Tutakujulisha mara utakapoidhinishwa.",
+          ] as const)}
+        />
+      </div>
+    );
+  }
+
   if (step === "pick") {
     return (
       <div className="mx-auto flex max-w-xl flex-col gap-4">
-        <h1 className="font-display text-[26px] font-bold leading-[1.2] tracking-[-0.025em]">
+        <h1 className="font-display text-[28px] font-bold leading-[1.1] tracking-[-0.03em] sm:text-[34px]">
           {t(["What do you need done?", "Unahitaji kufanywa nini?"] as const)}
         </h1>
         <p className="font-sans text-[14.5px] font-medium leading-[1.6] text-ink2">
@@ -224,7 +263,7 @@ function NewJobForm() {
                 <li key={task.id}>
                   <button
                     onClick={() => chooseTask(service, task)}
-                    className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-[15px] text-left shadow-[var(--shadow)] transition-colors hover:border-brand"
+                    className="kz-lift flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-5 py-4 text-left shadow-[var(--shadowSm)]"
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block font-sans text-[15px] font-bold text-ink">
@@ -260,7 +299,7 @@ function NewJobForm() {
             target, and this is a real action. */}
         <button
           onClick={() => setStep("describe")}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border-[1.5px] border-line bg-surface font-sans text-[14.5px] font-bold text-ink shadow-[var(--shadow)] transition-colors hover:border-brand"
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-line bg-surface/60 font-sans text-[14.5px] font-bold text-ink transition-colors hover:border-brand hover:bg-brand-soft hover:text-brand"
         >
           <Sparkle size={16} />
           {t([
@@ -279,7 +318,7 @@ function NewJobForm() {
           <Sparkle size={11} />
           {t(C.kaziAssist)}
         </div>
-        <h1 className="font-display text-[26px] font-bold leading-[1.2] tracking-[-0.025em]">
+        <h1 className="font-display text-[28px] font-bold leading-[1.1] tracking-[-0.03em] sm:text-[34px]">
           {t(C.createTitle)}
         </h1>
         <p className="font-sans text-[14.5px] font-medium leading-[1.6] text-ink2">
@@ -291,7 +330,7 @@ function NewJobForm() {
           onChange={(e) => setText(e.target.value)}
           rows={5}
           placeholder={t(C.createPlaceholder)}
-          className="w-full resize-none rounded-2xl border-[1.5px] border-line bg-surface p-4 font-sans text-[15px] font-medium leading-[1.6] text-ink shadow-[var(--shadow)] outline-none focus:border-brand"
+          className="w-full resize-none rounded-2xl border-[1.5px] border-line bg-surface p-4 font-sans text-[15px] font-medium leading-[1.6] text-ink shadow-[var(--shadow)] outline-none transition-[border-color,box-shadow] focus:border-brand focus:shadow-[var(--ring)]"
         />
 
         <div className="kz-scroll flex gap-2 overflow-x-auto pb-1">
@@ -342,7 +381,7 @@ function NewJobForm() {
       >
         ← {t(C.back)}
       </button>
-      <h1 className="font-display text-2xl font-bold tracking-[-0.02em]">
+      <h1 className="font-display text-[28px] font-bold leading-[1.1] tracking-[-0.03em] sm:text-[34px]">
         {t(C.reviewTitle)}
       </h1>
 
@@ -399,6 +438,25 @@ function NewJobForm() {
           className={inputClass}
         />
       </Field>
+
+      {/*
+        On the review step rather than beside the description, because the two
+        ways into this screen — picking a listed task, or describing one — only
+        meet here. Asked on the describe step, half the customers would never
+        be offered it.
+      */}
+      <div>
+        <span className="mb-2 block font-sans text-[13px] font-bold text-ink">
+          {t(C.addPhotos)}
+        </span>
+        <MediaPicker
+          kind="job_photo"
+          value={photos}
+          onChange={setPhotos}
+          label={t(["Photo", "Picha"] as const)}
+          hint={t(C.photosHint)}
+        />
+      </div>
 
       <div className="grid grid-cols-2 gap-3">
         <Field label={t(["Budget from", "Bajeti kuanzia"] as const)}>
@@ -525,7 +583,7 @@ function NewJobForm() {
 }
 
 const inputClass =
-  "min-h-[52px] w-full rounded-[14px] border-[1.5px] border-line bg-surface px-4 font-sans text-[15px] font-medium text-ink shadow-[var(--shadow)] outline-none focus:border-brand";
+  "min-h-[52px] w-full rounded-[14px] border-[1.5px] border-line bg-surface px-4 font-sans text-[15px] font-medium text-ink shadow-[var(--shadow)] outline-none transition-[border-color,box-shadow] focus:border-brand focus:shadow-[var(--ring)]";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

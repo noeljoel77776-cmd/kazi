@@ -47,8 +47,9 @@ void main() {
 
   setUp(() async => TokenStore().clear());
 
-  testWidgets('a job taking bids shows a live search, not an empty screen',
-      (tester) async {
+  testWidgets('a job taking bids shows a live search, not an empty screen', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ProviderScope(child: KaziApp()));
     await settle(tester);
 
@@ -73,8 +74,8 @@ void main() {
 
     // The live strip says what is happening right now, in either language.
     const stripCopy = [
-      'nearby worker',
-      'wa karibu wamepatikana',
+      'online nearby',
+      'karibu mtandaoni',
       'No one available yet',
       'Hakuna mtu bado',
       'Searching nearby',
@@ -89,7 +90,7 @@ void main() {
     // And the counters are present, so waiting has visible progress.
     for (final pair in [
       ['reached', 'wamefikiwa'],
-      ['offers back', 'bei zimefika'],
+      ['offers back', 'bei zimefika', 'offer back', 'bei imefika'],
       ['searching', 'inatafuta'],
     ]) {
       expect(
@@ -101,8 +102,9 @@ void main() {
 
     // The ranked match list leads with exactly one filled action. Four
     // identical solid buttons gave the customer nothing to choose between.
-    final hireLabel =
-        find.text('Ajiri').evaluate().isNotEmpty ? 'Ajiri' : 'Hire';
+    final hireLabel = find.text('Ajiri').evaluate().isNotEmpty
+        ? 'Ajiri'
+        : 'Hire';
     expect(
       find.widgetWithText(FilledButton, hireLabel),
       findsOneWidget,

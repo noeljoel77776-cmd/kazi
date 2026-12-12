@@ -148,7 +148,7 @@ export function ReportDialog({
               <button
                 onClick={submit}
                 disabled={busy || !category || body.trim().length < 5}
-                className="min-h-[50px] flex-[2] rounded-full bg-danger font-sans text-[14px] font-bold text-white disabled:bg-surface3 disabled:text-ink3"
+                className="min-h-[50px] flex-[2] rounded-full bg-danger font-sans text-[14px] font-bold text-on-danger disabled:bg-surface3 disabled:text-ink3"
               >
                 {t(["Send report", "Tuma ripoti"] as const)}
               </button>

@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/formatting.dart';
+import '../core/i18n.dart';
+import '../state/providers.dart';
 import '../core/theme.dart';
 
 /// Rounded surface card used for every list row and panel.
@@ -59,32 +63,60 @@ class KaziCard extends StatelessWidget {
 }
 
 /// Square-ish avatar carrying the person's initials.
+/// Someone's picture when they have set one, their initials when they have not.
+///
+/// Initials rather than a silhouette: they are always available and they tell
+/// two people in a list apart, which a generic outline does not. They are also
+/// what a picture falls back to — [Image.network]'s error builder returns them
+/// rather than a broken frame, which matters because the link a picture
+/// arrives on expires.
 class Avatar extends StatelessWidget {
-  const Avatar(this.initials, {super.key, this.tone = false, this.size = 46});
+  const Avatar(
+    this.initials, {
+    super.key,
+    this.imageUrl,
+    this.tone = false,
+    this.size = 46,
+  });
 
   final String initials;
+
+  /// Absolute, signed URL. Build it with `ApiClient.mediaUrl`.
+  final String? imageUrl;
   final bool tone;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
+    final radius = BorderRadius.circular(size * 0.32);
+    final letters = Text(
+      initials,
+      style: display(size * 0.33, weight: 800, color: tone ? c.brand : c.ink2),
+    );
+
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: tone ? c.brandSoft : c.surface2,
-        borderRadius: BorderRadius.circular(size * 0.32),
+        borderRadius: radius,
       ),
-      child: Text(
-        initials,
-        style: display(
-          size * 0.33,
-          weight: 800,
-          color: tone ? c.brand : c.ink2,
-        ),
-      ),
+      clipBehavior: Clip.antiAlias,
+      child: imageUrl == null
+          ? letters
+          : Image.network(
+              imageUrl!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              // Nothing flashes into place: the letters are already the right
+              // size and colour, so they simply stay until the picture lands.
+              loadingBuilder: (_, child, progress) =>
+                  progress == null ? child : letters,
+              errorBuilder: (_, __, ___) => letters,
+            ),
     );
   }
 }
@@ -207,7 +239,12 @@ class KaziChip extends StatelessWidget {
         // Opaque so the padding that lifts the tap target to 46px is tappable
         // too, not just the pill itself.
         behavior: HitTestBehavior.opaque,
-        onTap: onTap,
+        onTap: () {
+          // The tick of a selection changing: felt on the same frame the
+          // chip fills, so the cause is never in doubt.
+          HapticFeedback.selectionClick();
+          onTap();
+        },
         child: Padding(
           padding: const EdgeInsets.only(right: 8, top: 3, bottom: 3),
           child: Container(
@@ -239,7 +276,11 @@ class KaziChip extends StatelessWidget {
                 ],
                 Text(
                   label,
-                  style: sans(13.5, weight: 700, color: selected ? c.bg : c.ink2),
+                  style: sans(
+                    13.5,
+                    weight: 700,
+                    color: selected ? c.bg : c.ink2,
+                  ),
                 ),
               ],
             ),
@@ -276,7 +317,7 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
-class ErrorNote extends StatelessWidget {
+class ErrorNote extends ConsumerWidget {
   const ErrorNote(this.message, {super.key, this.onRetry, this.retryLabel});
 
   final String message;
@@ -284,8 +325,9 @@ class ErrorNote extends StatelessWidget {
   final String? retryLabel;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.kazi;
+    final lang = ref.watch(langProvider);
     // Aligned to the top and sized to its content: dropped straight into an
     // Expanded it would otherwise stretch to fill the screen.
     return Align(
@@ -328,7 +370,7 @@ class ErrorNote extends StatelessWidget {
                 child: TextButton(
                   onPressed: onRetry,
                   child: Text(
-                    retryLabel ?? 'Try again',
+                    retryLabel ?? const TP('Try again', 'Jaribu tena')(lang),
                     style: sans(13, weight: 700, color: c.danger),
                   ),
                 ),
@@ -505,6 +547,17 @@ class _PressDim extends StatefulWidget {
 
 class _PressDimState extends State<_PressDim> {
   bool _down = false;
+  Offset? _origin;
+
+  /// How far a finger may wander before the press is abandoned. A card in a
+  /// list is pressed on the way to a scroll as often as on the way to a tap;
+  /// past this it is a scroll, and the card should let go rather than stay
+  /// sunk under a moving list.
+  static const _slop = 10.0;
+
+  void _set(bool down) {
+    if (_down != down) setState(() => _down = down);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -514,13 +567,24 @@ class _PressDimState extends State<_PressDim> {
       // Listener rather than GestureDetector: the card's own InkWell owns the
       // tap, and a competing recogniser here would win the arena and swallow
       // it. This only watches the pointer.
-      onPointerDown: (_) => setState(() => _down = true),
-      onPointerUp: (_) => setState(() => _down = false),
-      onPointerCancel: (_) => setState(() => _down = false),
+      onPointerDown: (e) {
+        _origin = e.position;
+        _set(true); // on touch-down, never on release
+      },
+      onPointerMove: (e) {
+        final origin = _origin;
+        if (origin != null && (e.position - origin).distance > _slop) {
+          _set(false);
+        }
+      },
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
       child: AnimatedScale(
-        scale: _down ? 0.985 : 1,
-        duration: KaziMotion.fast,
-        curve: KaziMotion.standard,
+        scale: _down ? 0.98 : 1,
+        // In fast, out a touch slower: the press lands at once, the release
+        // settles back without a bounce (nothing was thrown).
+        duration: _down ? KaziMotion.fast : KaziMotion.base,
+        curve: _down ? Curves.easeOut : KaziMotion.settle,
         child: widget.child,
       ),
     );

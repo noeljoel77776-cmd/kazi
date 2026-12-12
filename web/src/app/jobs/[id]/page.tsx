@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DispatchStatus } from "@/components/Dispatch";
+import { CancelDialog } from "@/components/CancelDialog";
 import { ReportDialog } from "@/components/ReportDialog";
 import {
   CALENDAR,
@@ -21,7 +22,7 @@ import {
 import { KaziMap, type MapPoint } from "@/components/KaziMap";
 import { WorkerCard } from "@/components/WorkerCard";
 import { Avatar, Radio } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, mediaSrc } from "@/lib/api";
 import { C, RATING_WORDS } from "@/lib/copy";
 import { platformFee, tsh } from "@/lib/domain";
 import {
@@ -32,7 +33,15 @@ import {
   TRACKED,
 } from "@/lib/labels";
 import { useSession, useT } from "@/lib/session";
-import type { Bid, Job, PaymentMethod, PaymentQuote, Worker } from "@/lib/types";
+import { useLiveConnected, useLiveEvent, useSynced } from "@/lib/live";
+import type {
+  Bid,
+  Job,
+  Media,
+  PaymentMethod,
+  PaymentQuote,
+  Worker,
+} from "@/lib/types";
 
 /** Statuses where the job is still changing under us and worth re-reading. */
 const LIVE = [
@@ -55,6 +64,7 @@ export default function JobPage() {
   const [matches, setMatches] = useState<Worker[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [reporting, setReporting] = useState(false);
 
   const load = useCallback(async () => {
@@ -80,11 +90,21 @@ export default function JobPage() {
     void load();
   }, [load]);
 
+  // Bids, status changes and news about this job arrive over the socket the
+  // moment they happen; the timer only runs while the socket is down.
+  const connected = useLiveConnected();
+  useLiveEvent(["bids", "job", "notification"], (e) => {
+    if (e.data.job_id === id) void load();
+  });
+  // Acted on from this person's phone (or a reconnect): re-read.
+  useSynced(["jobs", "billing"], (e) => {
+    if (!e.data.job_id || e.data.job_id === id) void load();
+  });
   useEffect(() => {
-    if (!job || !LIVE.includes(job.status)) return;
+    if (!job || !LIVE.includes(job.status) || connected) return;
     const timer = setInterval(() => void load(), 8000);
     return () => clearInterval(timer);
-  }, [job, load]);
+  }, [job, load, connected]);
 
   if (error) return <Banner tone="danger">{error}</Banner>;
   if (!job) return <div className="kz-shimmer h-72 rounded-3xl" />;
@@ -156,6 +176,8 @@ export default function JobPage() {
       {error && <Banner tone="danger">{error}</Banner>}
 
       {job.status === "matching" && isCustomer && <DispatchStatus jobId={job.id} />}
+      {/* A hire request can be out on a job that is also collecting bids. */}
+      {job.status === "bidding" && isCustomer && <DispatchStatus jobId={job.id} onlyWhenOffered />}
 
       {job.status === "bidding" && isCustomer && (
         <BiddingView
@@ -182,6 +204,7 @@ export default function JobPage() {
               act(() => api.counterBid(job.id, myBid.id, amount, note || undefined))
             }
             onWithdraw={() => act(() => api.withdrawBid(job.id, myBid.id))}
+            onAccept={() => act(() => api.acceptBid(job.id, myBid.id))}
           />
         ) : (
           <WorkerBidView
@@ -208,13 +231,32 @@ export default function JobPage() {
 
       {job.status === "paid" && <RateView job={job} isCustomer={isCustomer} />}
 
+      {job.status === "cancelled" && job.cancel_reason && (
+        <div className="flex gap-3 rounded-2xl border border-line bg-surface p-4">
+          <span aria-hidden className="mt-[3px] h-2.5 w-2.5 flex-none rounded-full bg-danger" />
+          <div>
+            <p className="font-sans text-[14.5px] font-extrabold text-ink">
+              {(job.cancelled_by === "customer" && isCustomer) || (job.cancelled_by === "worker" && isWorker)
+                ? t(["You cancelled", "Uliisitisha"] as const)
+                : job.cancelled_by === "customer"
+                  ? t(["The customer cancelled", "Mteja aliisitisha"] as const)
+                  : job.cancelled_by === "worker"
+                    ? t(["The worker cancelled", "Fundi aliisitisha"] as const)
+                    : t(["KAZI cancelled this job", "KAZI iliisitisha kazi hii"] as const)}
+            </p>
+            <p className="mt-0.5 font-sans text-[13.5px] font-medium text-ink2">{job.cancel_reason}</p>
+          </div>
+        </div>
+      )}
+
       <JobDetails job={job} />
 
       <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-        {isCustomer &&
-          ["bidding", "matching", "worker_selected"].includes(job.status) && (
+        {((isCustomer &&
+          ["requested", "bidding", "matching", "worker_selected", "worker_en_route", "arrived"].includes(job.status)) ||
+          (isWorker && ["worker_selected", "worker_en_route", "arrived"].includes(job.status))) && (
             <button
-              onClick={() => act(() => api.cancelJob(job.id, "Cancelled by the customer"))}
+              onClick={() => setCancelling(true)}
               disabled={busy}
               className="min-h-[44px] font-sans text-[13.5px] font-bold text-ink3 underline underline-offset-4 hover:text-danger"
             >
@@ -240,6 +282,17 @@ export default function JobPage() {
           subjectName={counterpartName}
           jobId={job.id}
           onClose={() => setReporting(false)}
+        />
+      )}
+
+      {cancelling && (
+        <CancelDialog
+          jobId={job.id}
+          onClose={() => setCancelling(false)}
+          onCancelled={() => {
+            setCancelling(false);
+            void load();
+          }}
         />
       )}
     </div>
@@ -347,6 +400,8 @@ function JobDetails({ job }: { job: Job }) {
       <blockquote className="rounded-2xl bg-surface2 p-4 font-sans text-[14px] font-medium leading-[1.6] text-ink2">
         {job.description}
       </blockquote>
+
+      {job.photos.length > 0 && <JobPhotos photos={job.photos} />}
 
       <dl className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Tile
@@ -686,14 +741,19 @@ function WorkerBidStatus({
   busy,
   onRevise,
   onWithdraw,
+  onAccept,
 }: {
   bid: Bid;
   busy: boolean;
   onRevise: (amount: number, note: string) => void;
   onWithdraw: () => void;
+  /** Takes the customer's counter: the job is booked at that price. */
+  onAccept: () => void;
 }) {
   const t = useT();
   const [revising, setRevising] = useState(false);
+  // Accepting books the worker for the job, so it asks once first.
+  const [confirming, setConfirming] = useState(false);
   const [amount, setAmount] = useState(bid.current_amount);
   const [note, setNote] = useState("");
 
@@ -712,8 +772,8 @@ function WorkerBidStatus({
       <p className="font-sans text-[13.5px] font-medium leading-[1.55] text-ink2">
         {yourMove
           ? t([
-              "Come back with another price, or walk away. Accepting is the customer's to do.",
-              "Toa bei nyingine, au jitoe. Kukubali ni kazi ya mteja.",
+              "Take their price, come back with another, or walk away.",
+              "Kubali bei yao, toa nyingine, au jitoe.",
             ] as const)
           : t([
               "You will be told as soon as the customer answers.",
@@ -820,27 +880,71 @@ function WorkerBidStatus({
           </div>
         </div>
       ) : (
-        yourMove && (
-          <div className="mt-5 flex flex-wrap gap-2">
-            <button
-              onClick={() => {
-                setAmount(bid.current_amount);
-                setRevising(true);
-              }}
-              disabled={busy || bid.rounds >= 6}
-              className="min-h-[48px] flex-[2] rounded-full bg-brand font-sans text-[14px] font-bold text-brand-ink hover:bg-brand-deep disabled:bg-surface3 disabled:text-ink3"
-            >
-              {t(["Change my price", "Badili bei yangu"] as const)}
-            </button>
-            <button
-              onClick={onWithdraw}
-              disabled={busy}
-              className="min-h-[48px] rounded-full px-5 font-sans text-[13.5px] font-bold text-danger"
-            >
-              {t(["Withdraw", "Jitoe"] as const)}
-            </button>
+        yourMove &&
+        (confirming ? (
+          <div className="mt-5 rounded-2xl border border-brand/40 bg-brand-soft p-4" role="alertdialog" aria-live="polite">
+            <p className="font-sans text-[15px] font-bold text-ink">
+              {t([
+                `Take this job for ${tsh(bid.current_amount)}?`,
+                `Chukua kazi hii kwa ${tsh(bid.current_amount)}?`,
+              ] as const)}
+            </p>
+            <p className="mt-1 font-sans text-[13px] font-medium leading-[1.5] text-ink2">
+              {t([
+                "You are booked as soon as you accept. The customer is told right away.",
+                "Unapangiwa kazi mara unapokubali. Mteja ataarifiwa papo hapo.",
+              ] as const)}
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => setConfirming(false)}
+                className="min-h-[44px] flex-1 rounded-full border border-line bg-surface font-sans text-[13.5px] font-bold text-ink2"
+              >
+                {t(["Not yet", "Bado"] as const)}
+              </button>
+              <button
+                onClick={() => {
+                  setConfirming(false);
+                  onAccept();
+                }}
+                disabled={busy}
+                className="min-h-[44px] flex-[2] rounded-full bg-brand font-sans text-[13.5px] font-bold text-brand-ink hover:bg-brand-deep"
+              >
+                {t(["Yes, accept", "Ndiyo, kubali"] as const)}
+              </button>
+            </div>
           </div>
-        )
+        ) : (
+          <div className="mt-5 flex flex-col gap-2">
+            {/* Taking the customer's number is the usual answer, so it leads. */}
+            <button
+              onClick={() => setConfirming(true)}
+              disabled={busy}
+              className="min-h-[52px] w-full rounded-full bg-brand font-sans text-[15px] font-bold text-brand-ink hover:bg-brand-deep disabled:bg-surface3 disabled:text-ink3"
+            >
+              {t([`Accept ${tsh(bid.current_amount)}`, `Kubali ${tsh(bid.current_amount)}`] as const)}
+            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setAmount(bid.current_amount);
+                  setRevising(true);
+                }}
+                disabled={busy || bid.rounds >= 6}
+                className="min-h-[48px] flex-1 rounded-full border border-line bg-surface font-sans text-[14px] font-bold text-ink hover:border-brand disabled:text-ink3"
+              >
+                {t(["Counter", "Toa bei nyingine"] as const)}
+              </button>
+              <button
+                onClick={onWithdraw}
+                disabled={busy}
+                className="min-h-[48px] flex-1 rounded-full font-sans text-[13.5px] font-bold text-danger"
+              >
+                {t(["Withdraw", "Jitoe"] as const)}
+              </button>
+            </div>
+          </div>
+        ))
       )}
     </Panel>
   );
@@ -945,7 +1049,14 @@ function TrackView({
 
       <Panel>
         <div className="flex items-center gap-4">
-          <Avatar initials={worker.initials} tone size={56} radius={20} font={19} />
+          <Avatar
+            initials={worker.initials}
+            src={worker.avatar_url ? mediaSrc(worker.avatar_url) : null}
+            tone
+            size={56}
+            radius={20}
+            font={19}
+          />
           <div className="min-w-0 flex-1">
             <p className="font-sans text-[17px] font-bold">{worker.name}</p>
             <p className="mt-[3px] font-sans text-[13px] font-semibold text-ink2">
@@ -1246,5 +1357,43 @@ function RateView({ job, isCustomer }: { job: Job; isCustomer: boolean }) {
         {t(C.submitRating)}
       </button>
     </Panel>
+  );
+}
+
+/**
+ * The photos the customer posted with the job.
+ *
+ * Shown to everyone who can see the job, which includes a worker deciding
+ * whether to bid — being able to look at the leak before quoting for it is
+ * most of the point of attaching one. Each opens full size in a new tab,
+ * because a thumbnail is not enough to judge a job by.
+ */
+function JobPhotos({ photos }: { photos: Media[] }) {
+  const t = useT();
+  return (
+    <figure className="mt-3">
+      <figcaption className="mb-2 font-sans text-[11px] font-extrabold uppercase tracking-[0.07em] text-ink3">
+        {t(["Photos", "Picha"] as const)}
+      </figcaption>
+      <div className="kz-scroll flex gap-2 overflow-x-auto pb-1">
+        {photos.map((photo) => (
+          <a
+            key={photo.id}
+            href={mediaSrc(photo.url)}
+            target="_blank"
+            rel="noreferrer"
+            className="h-[100px] w-[100px] flex-none overflow-hidden rounded-2xl border border-line bg-surface2"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed and
+                short-lived; the optimiser would cache it past its expiry. */}
+            <img
+              src={mediaSrc(photo.url)}
+              alt={t(["Photo of the job", "Picha ya kazi"] as const)}
+              className="h-full w-full object-cover"
+            />
+          </a>
+        ))}
+      </div>
+    </figure>
   );
 }

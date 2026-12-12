@@ -1,10 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
+from app.api.serializers import user_out
 from app.core.config import settings
-from app.core.deps import CurrentUser, DbSession
+from app.core.deps import CurrentUser, DbSession, assert_web_open
 from app.core.security import (
     create_token,
     generate_otp,
@@ -46,13 +47,14 @@ def _issue_pair(user: User) -> tuple[TokenPair, str]:
 
 
 @router.post("/phone/start", response_model=PhoneStartResponse)
-async def start_phone_login(payload: PhoneStart, db: DbSession) -> PhoneStartResponse:
+async def start_phone_login(payload: PhoneStart, request: Request, db: DbSession) -> PhoneStartResponse:
     """
     Sends a verification code, creating the account on first use.
 
     Registration and sign-in are the same action: in this market a phone number
     is the identity, so a separate sign-up step would only add friction.
     """
+    await assert_web_open(request, db)
     user = await db.scalar(select(User).where(User.phone == payload.phone))
     if user is None:
         user = User(
@@ -83,7 +85,8 @@ async def start_phone_login(payload: PhoneStart, db: DbSession) -> PhoneStartRes
 
 
 @router.post("/phone/verify", response_model=TokenPair)
-async def verify_phone(payload: OtpVerify, db: DbSession) -> TokenPair:
+async def verify_phone(payload: OtpVerify, request: Request, db: DbSession) -> TokenPair:
+    await assert_web_open(request, db)
     user = await db.scalar(select(User).where(User.phone == payload.phone))
     if user is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Request a code first")
@@ -132,7 +135,7 @@ LOCKOUT_MINUTES = 15
 
 
 @router.post("/password", response_model=TokenPair)
-async def password_login(payload: PasswordSignIn, db: DbSession) -> TokenPair:
+async def password_login(payload: PasswordSignIn, request: Request, db: DbSession) -> TokenPair:
     """
     Signs in with an email and a password.
 
@@ -169,6 +172,8 @@ async def password_login(payload: PasswordSignIn, db: DbSession) -> TokenPair:
 
     if user.status is not AccountStatus.ACTIVE:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is suspended")
+    # Staff still get in with the web closed; anyone else does not.
+    await assert_web_open(request, db, user)
 
     user.failed_logins = 0
     user.locked_until = None
@@ -222,7 +227,7 @@ async def set_password(
     await db.commit()
 
 @router.post("/social", response_model=TokenPair)
-async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:
+async def social_login(payload: SocialSignIn, request: Request, db: DbSession) -> TokenPair:
     """
     Signs in with Apple or Google.
 
@@ -238,6 +243,7 @@ async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:
     An *unverified* email never links: anyone can put an address in a token
     they mint, and linking on it would be account takeover.
     """
+    await assert_web_open(request, db)
     try:
         profile = social_auth.verify(payload.provider, payload.id_token)
     except social_auth.SocialAuthError as exc:
@@ -280,7 +286,10 @@ async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:
         )
         db.add(identity)
 
-    if user.status is not AccountStatus.ACTIVE:
+    # A suspended customer or worker still signs in, read-only, to see why.
+    if user.status is AccountStatus.DELETED or (
+        user.status is AccountStatus.SUSPENDED and (user.has_role(Role.AGENT) or user.has_role(Role.ADMIN))
+    ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is suspended")
 
     pair, refresh = _issue_pair(user)
@@ -302,7 +311,7 @@ async def social_login(payload: SocialSignIn, db: DbSession) -> TokenPair:
     return pair
 
 @router.post("/refresh", response_model=TokenPair)
-async def refresh_tokens(payload: RefreshRequest, db: DbSession) -> TokenPair:
+async def refresh_tokens(payload: RefreshRequest, request: Request, db: DbSession) -> TokenPair:
     """Rotates the refresh token; the presented one is revoked on use."""
     token_hash = hash_token(payload.refresh_token)
     stored = await db.scalar(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
@@ -314,6 +323,7 @@ async def refresh_tokens(payload: RefreshRequest, db: DbSession) -> TokenPair:
     user = await db.get(User, stored.user_id)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account not found")
+    await assert_web_open(request, db, user)
 
     stored.revoked_at = datetime.now(UTC)
     pair, refresh = _issue_pair(user)
@@ -339,5 +349,5 @@ async def logout(payload: RefreshRequest, db: DbSession) -> None:
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser) -> User:
-    return user
+async def me(user: CurrentUser) -> UserOut:
+    return user_out(user)

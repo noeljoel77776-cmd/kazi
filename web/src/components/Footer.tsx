@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useWebClosed } from "@/lib/features";
 import { useT } from "@/lib/session";
 import type { TP } from "@/lib/i18n";
 
@@ -45,83 +46,65 @@ const COLUMNS: { title: TP; links: { label: TP; href: string }[] }[] = [
 
 export function Footer() {
   const t = useT();
+  // With the website switched off, only the company links stay: nothing that
+  // leads to signing in, browsing or posting.
+  const closed = useWebClosed();
+  const columns = closed ? COLUMNS.filter((c) => c.title[0] === "Company") : COLUMNS;
   const year = new Date().getFullYear();
 
   return (
-    <footer className="mt-16">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <div className="rounded-t-3xl bg-surface2 px-6 py-12 sm:px-10">
-          <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(4,1fr)]">
-            <div>
-              <div className="flex items-baseline gap-[6px]">
-                <span className="font-display text-[26px] font-extrabold leading-none tracking-[-0.035em] text-brand">
-                  KAZI
-                </span>
-                <span className="mb-[3px] h-[6px] w-[6px] rounded-full bg-accent" />
-              </div>
-              <p className="mt-4 max-w-xs font-sans text-[13px] font-medium leading-[1.6] text-ink2">
-                {t([
-                  "Verified workers for household and manual jobs across Dar es Salaam. Clear prices, safe payment.",
-                  "Wafanyakazi waliothibitishwa kwa kazi za nyumbani kote Dar es Salaam. Bei wazi, malipo salama.",
-                ] as const)}
-              </p>
-              <div className="mt-6 flex flex-wrap gap-x-8 gap-y-2">
-                <a
-                  href="mailto:msaada@kazi.co.tz"
-                  className="font-sans text-[13px] font-semibold text-ink no-underline hover:underline"
-                >
-                  msaada@kazi.co.tz
-                </a>
-                <a
-                  href="tel:+255222100000"
-                  className="font-sans text-[13px] font-semibold text-ink no-underline hover:underline"
-                >
-                  +255 22 210 0000
-                </a>
-              </div>
+    <footer className="bg-[#0f1a17] text-white">
+      <div className="mx-auto w-full max-w-[1200px] px-5 pt-16 sm:px-8">
+        <div className="grid gap-12 md:grid-cols-[1.4fr_repeat(4,1fr)]">
+          <div>
+            <div className="flex items-baseline gap-[5px]">
+              <span className="font-display text-[26px] font-extrabold leading-none tracking-[-0.04em] text-white">KAZI</span>
+              <span className="mb-[3px] h-[6px] w-[6px] rounded-full bg-accent" />
             </div>
-
-            {COLUMNS.map((col) => (
-              <nav key={col.title[0]}>
-                <h3 className="mb-4 font-sans text-[14px] font-bold text-ink">
-                  {t(col.title)}
-                </h3>
-                <ul className="flex flex-col gap-[10px]">
-                  {col.links.map((link) => (
-                    <li key={link.label[0]}>
-                      <Link
-                        href={link.href}
-                        className="font-sans text-[13px] font-medium text-ink2 no-underline hover:text-ink hover:underline"
-                      >
-                        {t(link.label)}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            ))}
+            <p className="mt-4 max-w-xs font-sans text-[14px] font-medium leading-[1.65] text-white/60">
+              {t([
+                "Verified workers for household and manual jobs across Dar es Salaam. Fair prices, protected payment.",
+                "Wafanyakazi waliothibitishwa kwa kazi za nyumbani kote Dar es Salaam. Bei ya haki, malipo salama.",
+              ] as const)}
+            </p>
+            <div className="mt-6 flex flex-col gap-2">
+              <a href="mailto:msaada@kazi.co.tz" className="font-sans text-[14px] font-semibold text-white no-underline hover:text-white hover:underline">
+                msaada@kazi.co.tz
+              </a>
+              <a href="tel:+255222100000" className="font-sans text-[14px] font-semibold text-white no-underline hover:text-white hover:underline">
+                +255 22 210 0000
+              </a>
+            </div>
           </div>
+
+          {columns.map((col) => (
+            <nav key={col.title[0]}>
+              <h3 className="mb-4 font-sans text-[14px] font-bold text-white">{t(col.title)}</h3>
+              <ul className="flex flex-col gap-[10px]">
+                {col.links.map((link) => (
+                  <li key={link.label[0]}>
+                    <Link
+                      href={link.href}
+                      className="font-sans text-[14px] font-medium text-white/60 no-underline transition-colors hover:text-white hover:no-underline"
+                    >
+                      {t(link.label)}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
         </div>
 
-        <div className="flex flex-col items-center justify-between gap-3 rounded-b-3xl bg-brand px-6 py-5 sm:flex-row sm:px-10">
-          <p className="font-sans text-[12.5px] font-medium text-white/85">
-            © {year}{" "}
-            {t([
-              "KAZI. All rights reserved.",
-              "KAZI. Haki zote zimehifadhiwa.",
-            ] as const)}
+        <div className="mt-14 flex flex-col justify-between gap-3 border-t border-white/10 py-7 sm:flex-row">
+          <p className="font-sans text-[13px] font-medium text-white/50">
+            © {year} {t(["KAZI. All rights reserved.", "KAZI. Haki zote zimehifadhiwa."] as const)}
           </p>
           <div className="flex gap-6">
-            <Link
-              href="/"
-              className="font-sans text-[12.5px] font-medium text-white/85 no-underline hover:text-white hover:underline"
-            >
+            <Link href="/" className="font-sans text-[13px] font-medium text-white/50 no-underline hover:text-white">
               {t(["Privacy policy", "Sera ya faragha"] as const)}
             </Link>
-            <Link
-              href="/"
-              className="font-sans text-[12.5px] font-medium text-white/85 no-underline hover:text-white hover:underline"
-            >
+            <Link href="/" className="font-sans text-[13px] font-medium text-white/50 no-underline hover:text-white">
               {t(["Terms and conditions", "Masharti"] as const)}
             </Link>
           </div>

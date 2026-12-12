@@ -13,12 +13,12 @@ import 'package:kazi_mobile/src/widgets/common.dart';
 
 /// Wraps a widget in the app's theme, optionally with reduced motion on.
 Widget host(Widget child, {bool reduceMotion = false}) => MediaQuery(
-      data: MediaQueryData(disableAnimations: reduceMotion),
-      child: MaterialApp(
-        theme: buildTheme(Brightness.light),
-        home: Scaffold(body: Center(child: child)),
-      ),
-    );
+  data: MediaQueryData(disableAnimations: reduceMotion),
+  child: MaterialApp(
+    theme: buildTheme(Brightness.light),
+    home: Scaffold(body: Center(child: child)),
+  ),
+);
 
 Decoration? decorationOf(WidgetTester tester) {
   final container = tester.widget<Container>(
@@ -37,7 +37,11 @@ void main() {
       await tester.pump();
 
       final first = decorationOf(tester) as BoxDecoration;
-      expect(first.gradient, isNotNull, reason: 'it should shimmer, not sit flat');
+      expect(
+        first.gradient,
+        isNotNull,
+        reason: 'it should shimmer, not sit flat',
+      );
 
       await tester.pump(const Duration(milliseconds: 300));
       final later = decorationOf(tester) as BoxDecoration;
@@ -129,8 +133,9 @@ void main() {
       }
     });
 
-    testWidgets('renders its child outright when motion is reduced',
-        (tester) async {
+    testWidgets('renders its child outright when motion is reduced', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         host(
           const KaziReveal(index: 3, child: Text('nearest worker')),
@@ -153,14 +158,16 @@ void main() {
 
   group('KaziAnimatedAmount', () {
     testWidgets('counts to a new price rather than snapping', (tester) async {
-      Widget at(int amount) => host(
-            KaziAnimatedAmount(amount: amount, style: const TextStyle()),
-          );
+      Widget at(int amount) =>
+          host(KaziAnimatedAmount(amount: amount, style: const TextStyle()));
 
       await tester.pumpWidget(at(24000));
       await tester.pump();
-      expect(find.text('TSh 24,000'), findsOneWidget,
-          reason: 'the first value should not animate up from zero');
+      expect(
+        find.text('TSh 24,000'),
+        findsOneWidget,
+        reason: 'the first value should not animate up from zero',
+      );
 
       // The customer counters.
       await tester.pumpWidget(at(17000));
@@ -174,12 +181,13 @@ void main() {
       expect(find.text('TSh 17,000'), findsOneWidget);
     });
 
-    testWidgets('shows the new price at once when motion is reduced',
-        (tester) async {
+    testWidgets('shows the new price at once when motion is reduced', (
+      tester,
+    ) async {
       Widget at(int amount) => host(
-            KaziAnimatedAmount(amount: amount, style: const TextStyle()),
-            reduceMotion: true,
-          );
+        KaziAnimatedAmount(amount: amount, style: const TextStyle()),
+        reduceMotion: true,
+      );
 
       await tester.pumpWidget(at(24000));
       await tester.pump();

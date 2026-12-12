@@ -51,8 +51,10 @@ class KaziColors extends ThemeExtension<KaziColors> {
     surface2: Color(0xFFF1EFEA),
     surface3: Color(0xFFEAE7E0),
     ink: Color(0xFF10201C),
-    ink2: Color(0xFF5A6B66),
-    ink3: Color(0xFF8B9A95),
+    // Both at least 4.5:1 on the page and on cards; the old faint grey
+    // (8B9A95) measured 2.9:1 on white.
+    ink2: Color(0xFF4F5F5A),
+    ink3: Color(0xFF5F6E69),
     line: Color(0xFFE2E0DA),
     brand: Color(0xFF0C6B5C),
     brandInk: Color(0xFFFFFFFF),
@@ -63,7 +65,7 @@ class KaziColors extends ThemeExtension<KaziColors> {
     accentInk: Color(0xFF6B4A00),
     danger: Color(0xFFC0392B),
     dangerSoft: Color(0xFFFBE9E7),
-    success: Color(0xFF148A5F),
+    success: Color(0xFF0F7A53),
     successSoft: Color(0xFFE4F4EC),
   );
 
@@ -78,12 +80,12 @@ class KaziColors extends ThemeExtension<KaziColors> {
     surface2: Color(0xFF223A33),
     surface3: Color(0xFF2B473E),
     ink: Color(0xFFF2F6F4),
-    ink2: Color(0xFF9BB0AA),
-    ink3: Color(0xFF6E837E),
+    ink2: Color(0xFFB3C4BF),
+    ink3: Color(0xFF8A9E98),
     line: Color(0xFF33544A),
     brand: Color(0xFF2FA98F),
     brandInk: Color(0xFF04231D),
-    brandSoft: Color(0xFF123A32),
+    brandSoft: Color(0xFF0F312A),
     brandDeep: Color(0xFF2FA98F),
     accent: Color(0xFFF2B12A),
     accentSoft: Color(0xFF3A2E12),
@@ -109,6 +111,15 @@ extension KaziTheme on BuildContext {
   KaziColors get kazi => Theme.of(this).extension<KaziColors>()!;
 
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
+
+  /// A brand-coloured block that carries white text: hero cards, the online
+  /// card, your own chat bubbles. In dark mode the brand colour is a light
+  /// teal (so buttons glow), and white on it fell to about 2.6:1 — unreadable.
+  /// This is a deep teal there instead, where white text is about 7:1.
+  Color get brandFill => isDark ? const Color(0xFF0F5A4C) : kazi.brand;
+
+  /// The darker end of a [brandFill] gradient.
+  Color get brandFillDeep => isDark ? const Color(0xFF0A4238) : kazi.brandDeep;
 
   /// Soft elevation for cards. Light mode lifts surfaces with shadow rather
   /// than outlining them; dark mode keeps a hairline, where shadow reads as mud.
@@ -155,6 +166,10 @@ class KaziMotion {
 
   /// Both directions, for something that moves and settles.
   static const standard = Curves.easeInOutCubic;
+
+  /// A critically damped spring (no overshoot) as a curve: the default for
+  /// anything returning to rest. Bounce is kept for motion a flick started.
+  static const settle = Curves.easeOutQuart;
 }
 
 extension KaziMotionContext on BuildContext {
@@ -168,6 +183,10 @@ extension KaziMotionContext on BuildContext {
   /// A duration that collapses to nothing when motion is reduced, so callers
   /// can animate unconditionally and still be well behaved.
   Duration motion(Duration d) => reduceMotion ? Duration.zero : d;
+
+  /// Room to leave at the end of a tab's list so its last row can scroll clear
+  /// of the translucent tab bar (and the home indicator beneath it).
+  double get navClearance => MediaQuery.paddingOf(this).bottom;
 }
 
 /// Shared corner radii, so the product has one geometry.
@@ -181,47 +200,69 @@ class KaziRadius {
 /// Variable-font weight. `fontWeight` alone does not drive a variable axis.
 List<FontVariation> _wght(double weight) => [FontVariation('wght', weight)];
 
-TextStyle display(double size, {double weight = 700, Color? color, double height = 1.15}) =>
-    TextStyle(
-      fontFamily: 'Outfit',
-      fontSize: size,
-      height: height,
-      // Tighter as it gets larger, which is what makes big type feel designed
-      // rather than merely big.
-      letterSpacing: -size * (size >= 28 ? 0.032 : 0.022),
-      fontWeight: FontWeight.w700,
-      fontVariations: _wght(weight),
-      color: color,
-    );
+TextStyle display(
+  double size, {
+  double weight = 700,
+  Color? color,
+  double height = 1.15,
+}) => TextStyle(
+  fontFamily: 'Outfit',
+  fontSize: size,
+  height: height,
+  // Tighter as it gets larger, which is what makes big type feel designed
+  // rather than merely big.
+  letterSpacing: -size * (size >= 28 ? 0.032 : 0.022),
+  fontWeight: FontWeight.w700,
+  fontVariations: _wght(weight),
+  color: color,
+);
 
-TextStyle sans(double size, {double weight = 500, Color? color, double height = 1.4}) =>
-    TextStyle(
-      fontFamily: 'Manrope',
-      fontSize: size,
-      height: height,
-      fontWeight: FontWeight.w500,
-      fontVariations: _wght(weight),
-      color: color,
-    );
+TextStyle sans(
+  double size, {
+  double weight = 500,
+  Color? color,
+  double height = 1.4,
+}) => TextStyle(
+  fontFamily: 'Manrope',
+  fontSize: size,
+  height: height,
+  // Size-specific tracking, the other half of the rule `display` follows:
+  // captions and labels open up a little so they stay legible small; body
+  // text and up is set as drawn.
+  letterSpacing: size < 13 ? (13 - size) * 0.06 : 0,
+  fontWeight: FontWeight.w500,
+  fontVariations: _wght(weight),
+  color: color,
+);
 
 ThemeData buildTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? KaziColors.dark : KaziColors.light;
   final base = ThemeData(brightness: brightness, useMaterial3: true);
 
+  final ios = base.platform == TargetPlatform.iOS;
+
   return base.copyWith(
     scaffoldBackgroundColor: c.bg,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: c.brand,
-      brightness: brightness,
-    ).copyWith(
-      primary: c.brand,
-      onPrimary: c.brandInk,
-      surface: c.surface,
-      onSurface: c.ink,
-      error: c.danger,
-    ),
+    // iOS answers a touch with a highlight, not an ink ripple spreading from
+    // the finger; the ripple is the first thing that makes an app feel ported.
+    splashFactory: ios ? NoSplash.splashFactory : base.splashFactory,
+    colorScheme:
+        ColorScheme.fromSeed(
+          seedColor: c.brand,
+          brightness: brightness,
+        ).copyWith(
+          primary: c.brand,
+          onPrimary: c.brandInk,
+          surface: c.surface,
+          onSurface: c.ink,
+          error: c.danger,
+        ),
     extensions: [c],
-    textTheme: base.textTheme.apply(fontFamily: 'Manrope', bodyColor: c.ink, displayColor: c.ink),
+    textTheme: base.textTheme.apply(
+      fontFamily: 'Manrope',
+      bodyColor: c.ink,
+      displayColor: c.ink,
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.bg,
       surfaceTintColor: Colors.transparent,
@@ -282,19 +323,37 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
+      // The iOS grabber: says "this can be pulled down" before anyone tries.
+      dragHandleColor: c.ink3.withValues(alpha: 0.45),
+      dragHandleSize: const Size(36, 5),
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(KaziRadius.sheet)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(KaziRadius.sheet),
+        ),
       ),
+    ),
+    // Dialogs in the app's own voice: display face for the question, body
+    // face for the explanation. Material's defaults read as a system popup.
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(KaziRadius.sheet),
+      ),
+      titleTextStyle: display(20, weight: 700, color: c.ink, height: 1.25),
+      contentTextStyle: sans(14, color: c.ink2, height: 1.5),
     ),
     dividerTheme: DividerThemeData(color: c.line, thickness: 1, space: 1),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: c.brandSoft,
+      // iOS tab bars mark the current tab with colour alone, at their own
+      // compact height; the pill behind the icon is a Material idiom.
+      indicatorColor: ios ? Colors.transparent : c.brandSoft,
       indicatorShape: const StadiumBorder(),
-      height: 76,
+      height: ios ? 58 : 76,
       elevation: 0,
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       labelTextStyle: WidgetStateProperty.resolveWith(

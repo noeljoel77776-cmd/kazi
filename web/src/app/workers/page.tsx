@@ -7,7 +7,8 @@ import {
   FilterBar,
   type WorkerFilters,
 } from "@/components/FilterBar";
-import { Icon, LIST_ROWS, MAP_FOLD } from "@/components/Icon";
+import { Icon, LIST_ROWS, MAP_FOLD, SEARCH } from "@/components/Icon";
+import { EmptyState, PageHeader } from "@/components/ui";
 import { KaziMap, type MapPoint } from "@/components/KaziMap";
 import { WorkerCard } from "@/components/WorkerCard";
 import { api } from "@/lib/api";
@@ -132,17 +133,13 @@ function WorkersBrowser() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="font-display text-2xl font-bold tracking-[-0.02em] sm:text-3xl">
-          {t(["Workers near you", "Wafanyakazi karibu nawe"] as const)}
-        </h1>
-        <p className="mt-1 font-sans text-[14px] font-medium text-ink2">
-          {t([
-            "Every worker is rated by the customers who hired them.",
-            "Kila mfanyakazi hukadiriwa na wateja waliomwajiri.",
-          ] as const)}
-        </p>
-      </header>
+      <PageHeader
+        title={t(["Workers near you", "Wafanyakazi karibu nawe"] as const)}
+        subtitle={t([
+          "Every worker is rated by the customers who hired them.",
+          "Kila mfanyakazi hukadiriwa na wateja waliomwajiri.",
+        ] as const)}
+      />
 
       <FilterBar
         services={services}
@@ -180,17 +177,27 @@ function WorkersBrowser() {
 
       {loading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="kz-shimmer h-72 rounded-2xl" />
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="kz-shimmer h-[260px] rounded-[22px]" />
           ))}
         </div>
       ) : visible.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-line p-12 text-center font-sans text-sm font-semibold text-ink2">
-          {t([
+        <EmptyState
+          icon={SEARCH}
+          title={t([
             "No workers match those filters.",
             "Hakuna wafanyakazi wanaolingana.",
           ] as const)}
-        </p>
+          body={t([
+            "Try another service, raise your price limit or switch off verified-only.",
+            "Jaribu huduma nyingine, ongeza bei au zima 'waliothibitishwa pekee'.",
+          ] as const)}
+          action={
+            <button className="kz-btn kz-btn-secondary" onClick={() => setFilters(defaultFilters)}>
+              {t(["Clear filters", "Futa vichujio"] as const)}
+            </button>
+          }
+        />
       ) : view === "map" ? (
         <div className="flex flex-col gap-4 lg:flex-row">
           <div className="overflow-hidden rounded-2xl border border-line lg:flex-1">
@@ -217,7 +224,7 @@ function WorkersBrowser() {
           </div>
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-x-5 gap-y-6 pt-2 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((w, i) => (
             <WorkerCard key={w.id} worker={w} featured={i === 0} />
           ))}

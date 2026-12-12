@@ -53,6 +53,9 @@ flutter run                                # pick an iOS or Android device
 
 Interactive API docs: <http://127.0.0.1:4000/docs>
 
+Uploads land under `api/var/media` by default (`MEDIA_ROOT`), which is git-ignored.
+Swap `STORAGE_BACKEND` once an object store is in place.
+
 ### Signing in
 
 Registration and sign-in are the same action — a phone number is the identity. Outside
@@ -184,8 +187,35 @@ after which the same screen manages availability, price lines and a request to b
 verified. A new worker starts off duty and is dispatched nothing until they say
 they are ready.
 
-**Trust and safety** — four verification levels with an agent review queue, two-way
-reviews across five rating categories, AI-screened review moderation, reporting a person
+**Photos and documents** — a customer attaches photos of the job, a worker sends
+identity documents to be verified, and anyone can put a face on their account.
+Two rules carry it. The bytes decide what a file is: a `Content-Type` is a
+claim by whoever is uploading, and a browser asked to render a mislabelled file
+sniffs it back to what it really is, so every upload is identified from its
+leading bytes and anything unrecognised is refused rather than stored as
+probably fine. And a fetch is authorised by a link, not by a session — an
+`<img>` tag cannot send an Authorization header, so the API mints a signed,
+expiring URL, exactly as an object store would, and mints it only for a viewer
+who has already passed the check on the job or the profile that embeds it.
+
+Uploading and referencing are separate: a file is uploaded on its own and comes
+back as an id, which is then submitted with the job or the request that needs
+it. An id is not a permission — the endpoint that receives one checks that it
+names an upload this account made, and one of the right kind, so a job cannot
+be posted carrying someone else's identity document as a "photo". Claiming an
+id also freezes it: an uploader can bin a photo they have not used, but not one
+a job already relies on. What is never claimed is litter, and
+`scripts/sweep_media.py` removes it.
+
+The storage backend is swappable behind the same interface the payment
+providers use. The filesystem implementation is for development and single-host
+runs; moving to S3, GCS or a Tanzanian object store means implementing the
+protocol and registering it, with no change to the upload endpoint or to
+anything holding a reference.
+
+**Trust and safety** — four verification levels with an agent review queue that
+shows the submitted documents rather than only naming the level being asked for,
+two-way reviews across five rating categories, AI-screened review moderation, reporting a person
 from either client, disputes that freeze a job, fraud risk scoring, suspensions, and an
 append-only audit log. No report or score ever penalises anyone automatically — an agent
 decides.
@@ -219,9 +249,96 @@ defect, not a rough edge.
   mobile-money or card processor)
 - Push, SMS and email delivery — notifications are written to the database and the
   in-app channel is live; the other channels queue rows for a delivery worker
-- Photo and document upload to secure storage (the API takes storage references)
-- Real payment provider integration, push/SMS delivery workers and photo upload
-  remain the outstanding gaps (listed above)
+- An object-storage backend. Uploads work end to end, but the only implementation
+  of the storage protocol writes to the local filesystem, which is a single host's
+  disk rather than somewhere durable
+
+---
+
+## Running in production
+
+The API is stateless, so it scales by running more copies behind a load
+balancer. `api/Dockerfile` builds an image that serves with one Uvicorn process
+per core (`WEB_CONCURRENCY`, default 4) and no auto-reload.
+
+```bash
+cd api
+docker build -t kazi-api .
+docker run --env-file .env -p 8000:8000 kazi-api        # as many as the load needs
+docker run --env-file .env kazi-api alembic upgrade head  # once per deploy
+```
+
+Settings that matter at scale (environment variables):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `WEB_CONCURRENCY` | 4 | Server processes per container; match the CPU count. |
+| `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | 5 / 10 | Database connections per process. Containers × processes × (pool + overflow) must stay under Postgres `max_connections` (100 by default) — put **PgBouncer** in front rather than raising it. |
+| `DB_POOL_TIMEOUT` | 10 | Seconds a request waits for a connection before failing fast. |
+
+### Live updates
+
+Each open app holds one WebSocket (`/api/v1/live`; the access token is sent as
+the first message, never in the URL). The server pushes a short signal — "the
+bids on job X changed", "a new notification" — the moment the change commits,
+and the app re-reads just that through the normal API. Polling stays as a slow
+safety net (6× the old interval, 30 s minimum) for when the socket is down.
+
+Fan-out uses Postgres `LISTEN/NOTIFY`, so every API process hears every event:
+no Redis, no sticky sessions. Behind a load balancer, allow WebSocket upgrades
+on `/api/v1/live` and an idle timeout above 30 s (the apps ping every 25 s).
+
+### Phone push
+
+A closed app still hears "new job request", "offer accepted", "your worker
+has arrived". Every alert sent with the `PUSH` channel queues a row; each API
+process runs a sender (`app/services/push.py`) that wakes on commit, claims
+rows with `SKIP LOCKED` (so each push goes out once however many processes
+run), sends to every phone the person registered and forgets tokens Firebase
+reports dead. Pushes older than `PUSH_MAX_AGE_MINUTES` (10) are dropped. The
+apps register with `POST /me/devices` after sign-in and unregister on sign-out.
+Without credentials the sender only logs (`PUSH_PROVIDER=console`).
+
+To turn it on (one Firebase project covers both phones):
+
+1. Create a Firebase project; add an Android app (`com.kazi.kazi_mobile`) and
+   an iOS app (the Runner bundle id).
+2. iPhone: in the Apple developer account make an APNs auth key (.p8) and
+   upload it under Firebase → Project settings → Cloud Messaging. In Xcode,
+   Runner → Signing & Capabilities → add **Push Notifications** (needs a paid
+   Apple developer team).
+3. API: Firebase → Project settings → Service accounts → generate a private
+   key, keep the JSON outside the repo, and set
+   `PUSH_PROVIDER=fcm FCM_CREDENTIALS_FILE=/path/to/key.json`.
+4. Mobile: copy the project id, sender id, web API key and both app ids into
+   `mobile/dart_defines.json` (keys listed in `dart_defines.example.json`).
+   No `google-services.json` or `GoogleService-Info.plist` is needed.
+
+### Measured capacity
+
+`api/scripts/loadtest.py` simulates open apps exactly as the mobile app
+behaves. On a development laptop, one 4-process server:
+
+| Apps open at once | Mode | Requests/s | Median | p95 | Errors |
+| --- | --- | --- | --- | --- | --- |
+| 500 | polling only | 335 | 12 ms | 34 ms | 0 |
+| 1,000 | polling only | ~310 (saturated) | 1.9 s | 7.3 s | some |
+| 2,000 | live updates | 167 | 11 ms | 27 ms | 0 |
+| 4,000 | live updates | 336 | 13 ms | 76 ms | 0 |
+
+So live updates carry about **8× the open apps per server**. For planning:
+250,000 daily users with 10–15% online at the busiest hour is some 25–35k open
+apps — on the order of ten such servers, plus a managed Postgres with PgBouncer
+and a read replica. Before launch also: Redis for shared caches and rate limits,
+object storage + CDN for photos, a paid geocoder (the public Nominatim server
+allows about one request a second), and real SMS / mobile-money providers.
+
+```bash
+cd api
+export $(.venv/bin/python -m scripts.loadtest --print-tokens)
+ulimit -n 10240   # macOS default is too low for thousands of sockets
+for i in 1 2 3 4; do .venv/bin/python -m scripts.loadtest --sessions 1000 --no-writes --live & done; wait
+```
 
 ---
 
@@ -234,10 +351,11 @@ api/
     db/          engine and session
     models/      SQLAlchemy models + the job state machine
     schemas/     the public API contract
-    api/v1/      routers: auth, me, services, workers, jobs, payments,
-                 reviews, trust, agent, admin
+    api/v1/      routers: auth, me, services, workers, jobs, media,
+                 payments, reviews, trust, agent, admin
     services/    matching engine, AI layer, payment providers,
-                 notifications, fraud scoring, audit
+                 storage backends, media rules, notifications,
+                 fraud scoring, audit
   alembic/       migrations
   scripts/       seed.py, reset_demo.py, e2e.sh, dispatch_e2e.sh,
                  negotiation_e2e.sh,
@@ -261,7 +379,7 @@ mobile/
 ```bash
 cd web
 npm run typecheck
-npm run test:e2e                  # 19 Playwright specs in real Chromium
+npm run test:e2e                  # 23 Playwright specs in real Chromium
 ```
 
 Playwright drives the **built** app (`next build && next start`), not `next dev`:
@@ -285,7 +403,7 @@ to CORS, and mixing them silently signs the browser out.
 
 ```bash
 cd api
-.venv/bin/python -m pytest        # 110 unit tests
+.venv/bin/python -m pytest        # 140 tests
 ./scripts/e2e.sh                  # customer journey, payment, moderation, RBAC
 ./scripts/dispatch_e2e.sh         # instant dispatch: offer, decline, next worker
 ./scripts/negotiation_e2e.sh      # counter-offers and settling on the agreed price
@@ -297,8 +415,11 @@ cd api
 Each script resets the demo marketplace first (`scripts/reset_demo.py`), so they are
 repeatable and order-independent.
 
-The unit tests cover the matching engine's ranking rules, the job state machine, the AI
-layer's offline fallback, phone normalisation and role gating, and fee arithmetic. The
+The tests cover the matching engine's ranking rules, the job state machine, the AI
+layer's offline fallback, phone normalisation and role gating, fee arithmetic, and
+the upload rules — that a file's type comes from its bytes rather than its header,
+that a media link expires and cannot be pointed at a second file, and that an id
+from one account is unusable by another. The
 end-to-end script
 
 Walks a customer and two workers through sign-in, Assist, posting, matching, bidding,

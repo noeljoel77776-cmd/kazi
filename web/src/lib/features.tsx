@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "./api";
+import { useSession } from "./session";
 
 /**
  * Which pages an administrator has left open.
@@ -19,16 +20,33 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void api
-      .features()
-      .then((res) => {
-        if (!cancelled) setFeatures(res.features);
-      })
-      .catch(() => {
-        /* leave everything on */
-      });
+    const load = () =>
+      api
+        .features()
+        .then((res) => {
+          if (!cancelled) setFeatures(res.features);
+        })
+        .catch(() => {
+          /* leave everything as it was */
+        });
+    void load();
+    // Read again now and then and on coming back to the tab, so switching
+    // the website off reaches people who already have it open — they are
+    // signed out within seconds, not whenever they next reload.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 20_000);
+    const wake = () => document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", wake);
+    // A request the API refused because the web is closed: believe it now
+    // rather than at the next read.
+    const closed = () => setFeatures((f) => ({ ...f, "web.enabled": false }));
+    window.addEventListener("kazi:web-closed", closed);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("kazi:web-closed", closed);
     };
   }, []);
 
@@ -41,4 +59,15 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
 export function useFeature(key: string): boolean {
   const features = useContext(FeaturesContext);
   return features[key] !== false;
+}
+
+/**
+ * True while the website is switched off for this visitor: everyone but
+ * staff. The home page then shows no way in — no sign-in, no browsing, no
+ * posting — and the rest of the site is unreachable.
+ */
+export function useWebClosed(): boolean {
+  const webOn = useFeature("web.enabled");
+  const { isAgent, isAdmin } = useSession();
+  return !webOn && !(isAgent || isAdmin);
 }

@@ -25,28 +25,30 @@ test.afterEach(async ({ page }) => {
   await setFeature(page, "web.workers", true);
 });
 
-test("a customer sees a closed notice when the web is switched off", async ({ page }) => {
+test("a visitor sees a closed notice when the web is switched off", async ({ page }) => {
+  // Signed-in customers being signed out is covered in web-closed.spec.
   await setFeature(page, "web.enabled", false);
-  await signIn(page, CUSTOMER_PHONE);
   await page.goto("/");
 
-  await expect(page.getByText(/closed on the web|imefungwa kwenye tovuti/i)).toBeVisible();
+  await expect(page.getByText(/closed on the web|imefungwa kwenye tovuti/i).first()).toBeVisible();
   // And is pointed somewhere that still works, rather than left guessing.
-  await expect(page.getByText(/app on your phone|programu ya KAZI/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: /App Store/ }).first()).toBeVisible();
 });
 
 test("staff keep working when the web is switched off", async ({ page }) => {
   await setFeature(page, "web.enabled", false);
 
+  // With the web off the sign-in page is the staff form and nothing else.
   await page.goto("/signin");
-  await page.getByRole("button", { name: /Staff sign in/ }).click();
+  await expect(page.getByRole("heading", { name: /Staff sign in/ })).toBeVisible();
   await page.locator("#email").fill(ADMIN.email);
   await page.locator("#password").fill(ADMIN.password);
   await page.getByRole("button", { name: /Sign in|Ingia/ }).click();
-  await page.waitForURL("**/", { timeout: 20000 });
+  // Staff land in their console — the only part of the site open to them.
+  await page.waitForURL("**/admin**", { timeout: 20000 });
 
   // The whole point: the switch stays reachable.
-  await page.goto("/admin");
+  await page.goto("/admin?s=settings");
   await expect(page.getByText(/What is switched on|Kilichowashwa/)).toBeVisible();
   await expect(page.getByText(/closed on the web/i)).toHaveCount(0);
 });

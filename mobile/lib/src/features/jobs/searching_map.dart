@@ -73,13 +73,17 @@ class SearchingMap extends StatelessWidget {
         const SizedBox(height: 12),
         Row(
           children: [
+            // Someone who found the job on the board and bid was reached too,
+            // even without an invitation — "0 reached, 1 offer" read as a bug.
             _Stat(
-              value: '$invited',
+              value: '${invited > bidCount ? invited : bidCount}',
               label: const TP('reached', 'wamefikiwa')(lang),
             ),
             _Stat(
               value: '$bidCount',
-              label: const TP('offers back', 'bei zimefika')(lang),
+              label: bidCount == 1
+                  ? const TP('offer back', 'bei imefika')(lang)
+                  : const TP('offers back', 'bei zimefika')(lang),
             ),
             _Stat(
               value: _elapsed(elapsedSeconds),
@@ -90,7 +94,14 @@ class SearchingMap extends StatelessWidget {
         if (searching) ...[
           const SizedBox(height: 10),
           Text(
-            invited == 0
+            bidCount > 0
+                ? TP(
+                    '$bidCount ${bidCount == 1 ? 'offer' : 'offers'} so far. '
+                        'More can arrive while the job stays open.',
+                    'Bei $bidCount hadi sasa. Nyingine zinaweza kufika kazi '
+                        'ikiwa wazi.',
+                  )(lang)
+                : invited == 0
                 ? const TP(
                     'Nobody nearby offers this job right now. We keep looking '
                         'as workers come free — or cancel and try another '
@@ -135,14 +146,16 @@ class _StatusStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.kazi;
+    // Everyone online, of any skill — not the people this job was sent to,
+    // which the "reached" figure below counts.
     final text = !searching
         ? const TP('Search finished', 'Utafutaji umekamilika')(lang)
         : workersOnMap == 0
-            ? const TP('No one available yet', 'Hakuna mtu bado')(lang)
-            : TP(
-                '$workersOnMap nearby ${workersOnMap == 1 ? 'worker' : 'workers'} found',
-                'Wafanyakazi $workersOnMap wa karibu wamepatikana',
-              )(lang);
+        ? const TP('No one available yet', 'Hakuna mtu bado')(lang)
+        : TP(
+            '$workersOnMap ${workersOnMap == 1 ? 'worker' : 'workers'} online nearby',
+            'Wafanyakazi $workersOnMap wako karibu mtandaoni',
+          )(lang);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -160,7 +173,10 @@ class _StatusStrip extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (searching) _LiveDot(color: c.brand) else Icon(Icons.check_rounded, size: 15, color: c.success),
+          if (searching)
+            _LiveDot(color: c.brand)
+          else
+            Icon(Icons.check_rounded, size: 15, color: c.success),
           const SizedBox(width: 9),
           Expanded(
             child: Text(
@@ -185,7 +201,8 @@ class _LiveDot extends StatefulWidget {
   State<_LiveDot> createState() => _LiveDotState();
 }
 
-class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin {
+class _LiveDotState extends State<_LiveDot>
+    with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),

@@ -19,17 +19,21 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import func
+from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
 from app.models.enums import (
     AuthProvider,
     AccountStatus,
+    CitizenshipDocument,
+    IdentityStatus,
     BidStatus,
     ComplaintStatus,
     DisputeStatus,
     JobMode,
     JobStatus,
+    MediaKind,
     OfferStatus,
     NotificationChannel,
     NotificationStatus,
@@ -110,6 +114,30 @@ class User(Base, TimestampMixin):
     locale: Mapped[str] = mapped_column(String(5), default="en")
     suspended_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    #: The registration check — citizenship document and home location,
+    #: approved by an administrator. Denormalised from the latest
+    #: `AccountVerification` so every guarded request reads one column.
+    identity_status: Mapped[IdentityStatus] = mapped_column(
+        enum_col(IdentityStatus, "identity_status"),
+        default=IdentityStatus.UNSUBMITTED,
+        index=True,
+    )
+    #: The administrator's reason, shown to the person when they are rejected.
+    identity_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: Who they said they are when registering: "hire" (a task provider) or
+    #: "work" (a worker). Steers where the app sends them; it grants nothing —
+    #: becoming a worker still means building a profile once approved.
+    intent: Mapped[str | None] = mapped_column(String(8), nullable=True)
+
+    #: Profile picture. Nullable because nobody is made to supply one, and the
+    #: clients fall back to initials, which are always available.
+    #: `use_alter` because the reference runs both ways — an asset belongs to a
+    #: user — and a plain pair of constraints would be a cycle to create.
+    avatar_media_id: Mapped[str | None] = mapped_column(
+        ForeignKey("media_assets.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
+    )
+
     worker_profile: Mapped[WorkerProfile | None] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
@@ -127,6 +155,45 @@ class User(Base, TimestampMixin):
 
     def has_role(self, role: Role) -> bool:
         return role.value in (self.roles or [])
+
+
+class AccountVerification(Base):
+    """
+    One registration submission: a citizenship document and a home location.
+
+    Kept as a history rather than overwritten, so a rejected submission and the
+    reason for it are still there when the person tries again.
+    """
+
+    __tablename__ = "account_verifications"
+
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    document_type: Mapped[CitizenshipDocument] = mapped_column(
+        enum_col(CitizenshipDocument, "citizenship_document")
+    )
+    document_media_id: Mapped[str] = mapped_column(ForeignKey("media_assets.id"))
+    #: Optional: the number printed on the document, to speed up the check.
+    document_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: "hire" or "work", as chosen on the first registration step.
+    intent: Mapped[str] = mapped_column(String(8), default="hire")
+    lat: Mapped[float] = mapped_column(Float)
+    lng: Mapped[float] = mapped_column(Float)
+    #: Reported by the device, in metres. A pin dropped by hand far from the
+    #: GPS fix is worth a second look, so both are kept.
+    accuracy_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gps_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    place_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[IdentityStatus] = mapped_column(
+        enum_col(IdentityStatus, "identity_status"), default=IdentityStatus.PENDING, index=True
+    )
+    reviewer_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
 
 
 class SocialIdentity(Base):
@@ -278,6 +345,11 @@ class WorkerProfile(Base, TimestampMixin):
     location_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    #: The last time this worker's app asked for requests waiting on them —
+    #: both apps ask every few seconds while open. It is the only evidence the
+    #: person can see an offer right now; `availability` is a switch that may
+    #: have been flipped days ago and left on.
+    listening_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Denormalised reputation, recomputed when a job completes or a review lands.
     rating: Mapped[float] = mapped_column(Float, default=0.0)
@@ -287,6 +359,12 @@ class WorkerProfile(Base, TimestampMixin):
     on_time_rate: Mapped[float] = mapped_column(Float, default=1.0)
     repeat_customer_rate: Mapped[float] = mapped_column(Float, default=0.0)
     cancellation_rate: Mapped[float] = mapped_column(Float, default=0.0)
+    #: Jobs they accepted and never turned up for. The reliability rate is
+    #: worked out from this and completed jobs, so it can also recover.
+    no_show_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    #: A staff member's "KAZI Team" profile, for jobs they fulfil with people
+    #: they trust. Never listed, matched or dispatched to.
+    is_team: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     complaint_rate: Mapped[float] = mapped_column(Float, default=0.0)
 
     user: Mapped[User] = relationship(back_populates="worker_profile")
@@ -335,9 +413,12 @@ class WorkerProfile(Base, TimestampMixin):
             return "on_a_job"
         if self.availability is not WorkerAvailability.AVAILABLE:
             return "offline"
-        seen = self.location_updated_at
-        if seen is not None and datetime.now(UTC) - seen <= self.ACTIVE_WITHIN:
-            return "active"
+        # Heard from lately: a location from the phone, or an open app (the
+        # website included) listening for job requests.
+        now = datetime.now(UTC)
+        for seen in (self.location_updated_at, self.listening_at):
+            if seen is not None and now - seen <= self.ACTIVE_WITHIN:
+                return "active"
         return "available"
 
 
@@ -437,6 +518,19 @@ class Job(Base, TimestampMixin):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The listed reason picked (services/cancel_reasons.py); null before the
+    #: list existed, and for staff cancellations.
+    cancel_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: "customer", "worker" or "staff".
+    cancelled_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    #: Team jobs only: who is going — [{"name", "phone", "lead"}].
+    crew: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: A place in a team request (JobGroup): which kind of work, which place.
+    group_id: Mapped[str | None] = mapped_column(
+        ForeignKey("job_groups.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    group_role: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    group_slot: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     customer: Mapped[User] = relationship(foreign_keys=[customer_id], lazy="joined")
     worker: Mapped[WorkerProfile | None] = relationship(foreign_keys=[worker_id], lazy="joined")
@@ -454,6 +548,33 @@ class Job(Base, TimestampMixin):
     offers: Mapped[list[JobOffer]] = relationship(
         back_populates="job", cascade="all, delete-orphan", lazy="selectin"
     )
+    #: The uploads behind `photos`. A job keeps its photos as an ordered list
+    #: of ids rather than a child table — the order is the customer's and the
+    #: list is short — so the join is written by hand against the array. Read
+    #: only: `photos` is the record, and this is the way to see it.
+    photo_assets: Mapped[list[MediaAsset]] = relationship(
+        "MediaAsset",
+        primaryjoin=lambda: foreign(MediaAsset.id) == func.any(Job.photos),
+        viewonly=True,
+        lazy="selectin",
+    )
+
+
+class JobGroup(Base):
+    """
+    A customer asking for several people at once. Each place is an ordinary
+    Job with `group_id` set, so bids, tracking, payment and ratings work per
+    person exactly as for a single job.
+    """
+
+    __tablename__ = "job_groups"
+
+    id: Mapped[str] = pk()
+    reference: Mapped[str] = mapped_column(String(16), unique=True)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class JobEvent(Base):
@@ -548,6 +669,8 @@ class JobOffer(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     decline_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The customer chose this worker by name — a hire request, not dispatch.
+    direct: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     job: Mapped[Job] = relationship(back_populates="offers")
     worker: Mapped[WorkerProfile] = relationship(lazy="joined")
@@ -595,14 +718,18 @@ class Payment(Base, TimestampMixin):
         ForeignKey("jobs.id", ondelete="CASCADE"), unique=True, index=True
     )
     payment_method_id: Mapped[str | None] = mapped_column(
-        ForeignKey("payment_methods.id"), nullable=True
+        ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[PaymentStatus] = mapped_column(
         enum_col(PaymentStatus, "payment_status"), default=PaymentStatus.INITIATED, index=True
     )
     currency: Mapped[str] = mapped_column(String(3), default="TZS")
     amount: Mapped[int] = mapped_column(Integer)
+    #: KAZI's whole take: the customer's service fee plus the worker's commission.
     platform_fee: Mapped[int] = mapped_column(Integer)
+    #: The part of platform_fee the customer paid on top of the job price
+    #: (zero on KAZI Plus). The rest was taken from the worker's pay.
+    customer_fee: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     worker_payout: Mapped[int] = mapped_column(Integer)
     provider: Mapped[str] = mapped_column(String(48))
     provider_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -690,6 +817,10 @@ class Complaint(Base):
     assignee_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: SOS only: where the phone was, and when the safety team took it on.
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Dispute(Base):
@@ -746,6 +877,56 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class CrewPayout(Base):
+    """One person's share of a team job's payout, recorded by the staff member."""
+
+    __tablename__ = "crew_payouts"
+
+    id: Mapped[str] = pk()
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    staff_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Subscription(Base):
+    """A plan: "plus" (customers, no service fee) or "pro" (workers, no commission), weekly or monthly."""
+
+    __tablename__ = "subscriptions"
+
+    id: Mapped[str] = pk()
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan: Mapped[str] = mapped_column(String(16))
+    #: active, ended (cancelled and run out) or lapsed (a renewal failed).
+    status: Mapped[str] = mapped_column(String(16))
+    price: Mapped[int] = mapped_column(Integer)
+    #: "week" or "month".
+    cycle: Mapped[str] = mapped_column(String(8), default="month", server_default="month")
+    #: In the free first period; nothing has been charged yet.
+    trial: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    payment_method_id: Mapped[str | None] = mapped_column(
+        ForeignKey("payment_methods.id", ondelete="SET NULL"), nullable=True
+    )
+    auto_renew: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    current_period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SubscriptionCharge(Base):
+    __tablename__ = "subscription_charges"
+
+    id: Mapped[str] = pk()
+    subscription_id: Mapped[str] = mapped_column(ForeignKey("subscriptions.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    provider_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
@@ -767,3 +948,52 @@ class PlatformSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, onupdate=_now
     )
+
+
+# ---------------------------------------------------------------------------
+# Media
+# ---------------------------------------------------------------------------
+
+
+class MediaAsset(Base):
+    """
+    One uploaded object: a job photo, an identity document, a profile picture.
+
+    The bytes live in a storage backend; this row is the reference everything
+    else keeps. Two columns carry the whole access model. `owner_id` is who
+    uploaded it, and `kind` is what it is for — together they decide who may
+    ever fetch it back, which is why neither is settable after the fact.
+    """
+
+    __tablename__ = "media_assets"
+    __table_args__ = (
+        # An upload repeated after a dropped connection is the same file
+        # twice; the checksum lets it be recognised as one.
+        Index("ix_media_owner_checksum", "owner_id", "checksum"),
+    )
+
+    id: Mapped[str] = pk()
+    owner_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[MediaKind] = mapped_column(enum_col(MediaKind, "media_kind"))
+    backend: Mapped[str] = mapped_column(String(32), default="local")
+    storage_key: Mapped[str] = mapped_column(String(255), unique=True)
+    #: Sniffed from the bytes, never the header the client sent.
+    content_type: Mapped[str] = mapped_column(String(64))
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+
+    #: Set the moment something references it — a job posted with photos, a
+    #: verification request submitted with documents. An attached asset can no
+    #: longer be deleted by its uploader, because the record that points at it
+    #: is not theirs to edit; an unattached one that is never used is litter,
+    #: and can be swept.
+    attached_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    #: `foreign_keys` because users and media point at each other: this column,
+    #: and the avatar a user has chosen.
+    owner: Mapped[User] = relationship(foreign_keys=[owner_id])

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from app.models import Job, WorkerProfile
 from app.models.enums import VERIFICATION_ORDER, WorkerAvailability
+from app.services import rules
 from app.services.geo import eta_minutes, haversine_km
 
 #: Weights sum to 1.0. Tune these from marketplace outcomes, not intuition.
@@ -42,7 +43,7 @@ def _clamp01(value: float) -> float:
 
 
 def _distance_score(distance_km: float, radius_km: float) -> float:
-    if distance_km > min(radius_km, MAX_DISPATCH_KM):
+    if distance_km > min(radius_km, rules.cached().max_dispatch_km):
         return 0.0
     # Linear decay to zero at the worker's own service radius.
     return _clamp01(1.0 - distance_km / max(radius_km, 1.0))
@@ -89,7 +90,7 @@ def score_worker(worker: WorkerProfile, job: Job) -> MatchCandidate | None:
         return None
 
     distance = haversine_km(worker.lat, worker.lng, job.address.lat, job.address.lng)
-    if distance > min(worker.service_radius_km, MAX_DISPATCH_KM):
+    if distance > min(worker.service_radius_km, rules.cached().max_dispatch_km):
         return None
 
     quote = quote_for(worker, job)

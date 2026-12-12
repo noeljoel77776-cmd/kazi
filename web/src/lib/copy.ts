@@ -103,6 +103,12 @@ export const C = {
     "Nahitaji mtu wa kukata nyasi kuzunguka nyumba yangu.",
   ),
   addPhotos: tp("Add photos", "Ongeza picha"),
+  photosHint: tp(
+    "A photo of the problem saves a conversation.",
+    "Picha ya tatizo huokoa maelezo mengi.",
+  ),
+  uploading: tp("Uploading...", "Inapakia..."),
+  removePhoto: tp("Remove", "Ondoa"),
   speakIt: tp("Speak it", "Sema"),
   assistUnavailable: tp("Assist is unavailable", "Msaidizi hapatikani"),
   assistUnavailableBody: tp(

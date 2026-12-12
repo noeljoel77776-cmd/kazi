@@ -24,8 +24,30 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>waze</string>
+		<string>uber</string>
+		<string>bolt</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Add photos of the job so workers can quote accurately.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>KAZI connects to the KAZI server on your local network during testing.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>KAZI uses your location to match you with nearby workers and to guide them to you.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>KAZI uses your location to match you with nearby workers and to guide them to you.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Attach photos of the job from your library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -49,6 +71,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
@@ -66,20 +92,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>KAZI uses your location to match you with nearby workers and to guide them to you.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>KAZI uses your location to match you with nearby workers and to guide them to you.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Add photos of the job so workers can quote accurately.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Attach photos of the job from your library.</string>
-	<!-- Development only: allows the app to reach a backend running on this
-	     machine over plain HTTP. Remove before shipping to the App Store. -->
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 </dict>
 </plist>
